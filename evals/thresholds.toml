@@ -1,0 +1,48 @@
+# The CI gate's rules for the extraction eval (read by jobradar/evals/report.py).
+#
+# These are the user's targets, copied from docs/DESIGN.md §6. Change them only by an
+# explicit decision (CLAUDE.md: never lower a threshold without approval in that
+# conversation), and note the change in docs/DECISIONS.md.
+#
+# A metric meets its target when its POINT value does; the 95% interval is reported next
+# to it. Metrics DESIGN marks "Target TBD" (track_jaccard, the unknown_rate_* metrics) and
+# the ones it does not mention (years_min, visa, locations, preferred skills, the ATS
+# auto-label metrics, extraction_failed_rate) have no absolute threshold: they are
+# reported, and still covered by the regression rule below.
+
+[extraction]
+# The report every new prompt version is compared with (paired, on the same split).
+baseline = "extract_posting.v1"
+
+[extraction.min]
+# DESIGN §6: "Seniority accuracy >= 85%" (often implied rather than stated, so harder).
+seniority_accuracy = 0.85
+# DESIGN §6: "Remote policy accuracy >= 95%" (usually stated, often in ATS fields).
+remote_accuracy = 0.95
+# DESIGN §6: "Salary correct when stated (within $5K) >= 95% of ranges", scored per
+# range as precision/recall over ranges, so both sides carry the 95% target.
+salary_range_precision = 0.95
+salary_range_recall = 0.95
+# DESIGN §6: "Required-skill precision / recall >= 0.85 / >= 0.75".
+required_skill_precision = 0.85
+required_skill_recall = 0.75
+
+[extraction.max]
+# DESIGN §6: "Invented salary: 0 observed in the golden set". The report also carries
+# the 95% upper bound (exact Clopper-Pearson, two-sided 95%: ~3.6% for 0 of 100 no-salary postings; the rule of three would say ~3%).
+invented_salary_rate = 0.0
+
+[regression]
+# Fail when a metric is CLEARLY worse than the baseline: the paired-diff 95% interval is
+# entirely on the bad side of 0, AND the drop is at least this big (absolute, on the
+# metric's 0-1 scale).
+#
+# Not from DESIGN (it sets no regression size); proposed by Claude and confirmed by me on
+# 2026-11-29 (D-028). 0.02 (2 points) is big enough that a statistically "clear" but
+# meaningless wobble on a large golden set does not block a change, small enough that
+# losing 2 points of salary or seniority accuracy is caught.
+default_min_drop = 0.02
+
+[regression.min_drop]
+# Per-metric overrides of default_min_drop go here, e.g. `seniority_accuracy = 0.03`.
+# None yet: there is no measured run to tune them against.

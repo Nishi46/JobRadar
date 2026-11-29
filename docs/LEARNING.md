@@ -19,6 +19,28 @@ One entry per work session, newest first. Claude appends an entry when you say "
 
 <!-- Entries go below this line, newest first -->
 
+## 2026-11-29 · M3 · Eval harness: code complete, golden set drawn, no labels yet
+
+**Mode:** Delegate (I asked for it; parallel agents built against one written spec: sampling + auto labels, labeling tool + `LABELING.md`, metrics + bootstrap, runner + gate + error analysis, matching eval + judge). CLAUDE.md lists all of M3's metrics, calibration, intervals, thresholds and error analysis as Teach areas, so the walkthrough below is not optional.
+**Built:** The golden set: 200 postings (160 dev / 40 holdout) from 103 companies (redrawn without internships, D-033), ids and hashes committed, text gitignored. ATS auto labels for pay and remote. A blind Streamlit labeling tool with three modes (postings, relevance, judge labels). Field-level metrics with confidence intervals. An eval runner that reuses the production extraction code and caches outputs. A CI gate that checks committed reports without any API call. Error analysis. A ranking eval (NDCG@10, precision@5) and an LLM judge with a kappa calibration. Migration 0004 and a separate test database. `make golden-sample`, `golden-snapshot`, `label`, `eval`, `eval-holdout`, `eval-gate`, `error-analysis`, `eval-match`, `judge`, `judge-calibrate`. Decisions D-023 to D-032.
+**Results:** 818 tests pass, ruff and mypy strict are clean. **No metric has a value yet**, because nothing is labeled.
+**Learned:**
+- *Label blind.* If the labeling form shows the model's answer, I'd accept most of it and the eval would measure the model agreeing with itself (D-024).
+- *An auto label is only ground truth if the model never saw it.* ATS pay is hidden from the model, so it is an independent check on thousands of postings. ATS remote is shown to the model as a hint, so it only measures hint-following (D-026).
+- *Intervals at 0%.* The bootstrap says [0, 0] when nothing failed, which claims certainty. The exact Clopper–Pearson interval says 0 out of 100 still allows up to ~3.6% (D-027).
+- *Resample postings, not skills.* One posting's skills are correlated; treating them as independent makes intervals look narrower than they are.
+- *Paired comparisons.* Comparing two prompts on the same postings cancels "some postings are just hard", so a real change shows up with far fewer items. A change whose interval overlaps 0 is not an improvement.
+- *CI can check that an eval was run without running it.* The report is stamped with the sha256 of the prompt, manifest and labels; if any of them changes, the gate fails until `make eval` is re-run (D-023, D-028).
+- *Stratify, but keep a random stratum.* Stratifying on the model's predicted track makes rare cases measurable but is biased by the model's own mistakes; the random 15% gives an unbiased overall number (D-025).
+- *A judge is just one more model until it is calibrated.* It gates nothing until its kappa against my own labels is ≥ 0.6 (D-031).
+**Teach areas that were delegated:** walk through `evals/metrics.py`, `evals/bootstrap.py`, `evals/report.py` and `evals/thresholds.toml` myself ("explain", "quiz me"), and rewrite the D-025 to D-028 "Why" lines in my own words where I disagree. `default_min_drop = 0.02` (D-028) and the LABELING.md questions were decided on 2026-11-29 (D-033) before labeling.
+**Mistakes:** _(fill in)_
+**Predictions vs. reality:** _(fill in before the first `make eval`: which metric will miss its DESIGN §6 target, how wide will the seniority interval be with 160 postings, and how many invented salaries? Then compare.)_
+**Open questions:**
+- The holdout is split per posting, so one company's boilerplate can be in both splits. Is that leak big enough to need a per-company split (D-025)?
+- Is 0.02 the right minimum regression size once real intervals exist?
+**Interview story candidate?** yes: the CI gate enforces "every prompt change was evaluated" with stamped reports, without ever calling a model or committing the employers' text.
+
 ## 2026-11-21 · M2 · Extraction, validation, providers, tracing, profiles and matching: code complete
 
 **Mode:** Delegate (six parallel agents building against one written contract: schema + validation, providers, migration + queue + `llm_runs` + tracing, prompts + rendering, profiles + matching, the extraction pipeline).

@@ -21,3 +21,9 @@ node_modules/
 .DS_Store
 .idea/
 .vscode/
+
+# Evals (M3): posting text belongs to employers and profiles are personal data, so only
+# ids, labels and numbers are committed (jobradar/evals/paths.py).
+evals/snapshots/
+evals/cache/
+evals/private/

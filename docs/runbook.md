@@ -111,7 +111,7 @@ SELECT status, count(*) FROM jobs WHERE kind = 'extract_posting' GROUP BY 1;
 
 The per-issue detail and the pay-disagreement listing are in `DATA_MODEL.md` → Useful queries.
 
-**Re-extract after a prompt change.** Copy `prompts/extract_posting.vN.md` to `vN+1`, bump `version` in its frontmatter (it must match the file name), and make the change there. Model, `max_tokens` and effort live in the frontmatter too, so a model change is also a new version. Every open posting is now stale; run `make extract LIMIT=25` first, compare with the previous version (`make cost`, the failure queries), then run the rest. From M3 on, `make eval` must pass before the new version is committed. A `failed` row on the current hash and version is never retried on its own; only an edit or a new prompt version redoes it.
+**Re-extract after a prompt change.** Copy `prompts/extract_posting.vN.md` to `vN+1`, bump `version` in its frontmatter (it must match the file name), and make the change there. Model, `max_tokens` and effort live in the frontmatter too, so a model change is also a new version. Every open posting is now stale; run `make extract LIMIT=25` first, compare with the previous version (`make cost`, the failure queries), then run the rest. From M3 on, `make eval` must pass and its report be committed with the new version (see M3 evals below). A `failed` row on the current hash and version is never retried on its own; only an edit or a new prompt version redoes it.
 
 **Log lines to watch for:**
 - `pay disagrees with the ATS`: expected now and then; many in one run means the salary rules in the prompt are off.
@@ -128,6 +128,55 @@ The per-issue detail and the pay-disagreement listing are in `DATA_MODEL.md` →
 1. `make cost`, then the cost-per-posting query in `DATA_MODEL.md` grouped by prompt version.
 2. Check `attempt = 2` share (repair retries doubling the cost), `cache_read_tokens` dropping to 0 (the system prompt changed or stopped caching), or a mass re-extraction (a prompt bump or a cleaner bump that changed every hash).
 3. Stop a run in progress with Ctrl-C: the current job's lease expires and is picked up next time; nothing is lost.
+
+## M3 evals
+
+Run `make dev` once after pulling M3, so migration 0004 (the `eval_extract` and `judge` purposes) is applied. Decisions: D-023 to D-031. Labeling rules: `docs/LABELING.md`.
+
+**Extraction workflow.**
+
+1. `make golden-sample`: once, ever. Draws the 200-posting golden set (160 dev / 40 holdout) from the database, writes the manifest, the snapshots and the ATS auto labels. Refuses to overwrite an existing manifest without `ARGS="--force"`, because labels refer to it. Don't redraw.
+2. `make golden-snapshot`: on a new machine or a fresh database (after `make ingest`). Rebuilds the gitignored snapshots from the committed manifest. A posting whose text changed since sampling prints a loud warning and keeps its old snapshot if there is one; a posting that is gone is reported as missing.
+3. `make label`: label dev postings in the blind tool (http://localhost:8501), following `LABELING.md`.
+4. `make eval`: run the current prompt on every labeled dev posting, score it, write `evals/reports/extraction.dev.<prompt>.v<N>.{json,md}`, and print the paired comparison with the baseline. `ARGS="--limit 10"` is a smoke run that writes no report.
+5. `make error-analysis`: write `evals/private/error_analysis.<prompt>.v<N>.md` from the cached run. Read about 30 failures, name the error types, fix the biggest group in a **new** prompt version, and go back to step 4.
+6. `make eval-gate`: what CI runs. Commit the reports from step 4 (for the new version and the baseline) before pushing.
+
+**Matching workflow.** `make match PROFILE=me`, then grade the run in `make label` → Relevance (0–3), then `make eval-match PROFILE=me` (NDCG@10, precision@5, coverage, stage-1 vs final). For the judge: label about 50 notes in `make label` → Judge labels, `make judge ARGS="--labeled"` to judge exactly those notes, then `make judge-calibrate`. The judge gates nothing until kappa ≥ 0.6 (DESIGN §6).
+
+**What costs money.**
+
+| Command | Cost |
+|---|---|
+| `make eval`, `make eval-holdout` | One extraction call per labeled posting (plus a repair retry where needed) on a cache miss: about $0.10 for 160 postings at M2's measured $0.00061 per posting. Reruns are free: outcomes are cached by (prompt sha256, model, posting key, content hash). Relabeling never re-calls the model. `ARGS="--no-cache"` pays again |
+| `make judge` | One Sonnet call per note ($2 / $10 per MTok); notes that already have a verdict are skipped unless `--force`. `--limit N` caps it |
+| Everything else | Free: no API calls |
+
+Eval spend shows in `make cost` under `eval_extract` and `judge`, apart from production.
+
+**Committed vs gitignored.**
+
+| Committed (ids, labels, numbers) | Gitignored (text, personal data) |
+|---|---|
+| `evals/data/manifest.json`, `evals/data/{dev,holdout}/labels.jsonl`, `evals/data/auto_labels.jsonl`, `evals/thresholds.toml`, `evals/reports/` | `evals/snapshots/` (posting text), `evals/cache/` (model outputs), `evals/private/` (relevance labels, judge labels and verdicts, matching report, error analysis, `auto_labels_all.jsonl`) |
+
+Before committing, check `git status` shows nothing under the gitignored folders, and no posting text in a report.
+
+**When the gate fails.** Each line of `EVAL GATE FAILED` names one problem:
+
+| Message | Fix |
+|---|---|
+| `no dev report for extract_posting vN at ...` | Run `make eval ARGS="--prompt-version N"` and commit the report |
+| `the prompt file changed since its report was made` | You edited a prompt in place. Revert it and put the change in a new `vN+1` file (bump `version` in the frontmatter), then `make eval`. Only if the edit really belongs to vN: re-run `make eval` for it and commit |
+| `report is for model X, the prompt now says Y` | A model change is a version bump: new prompt file, then `make eval` |
+| `the manifest changed` / `the dev labels changed` | Labels or the manifest changed after the report. Re-run `make eval` for the current prompt **and** the baseline (cached, so free) and commit both reports |
+| `report scores N items but there are M dev labels (a --limit run?)` | The report came from a smoke run or older labels. Re-run `make eval` without `--limit` |
+| `<metric> = 0.xxx, needs >= T: FAIL` | Below a DESIGN §6 target. Run `make error-analysis`, fix the biggest error group in a new prompt version. Never lower the threshold without my approval |
+| `<metric> missing from the report` / `has no value (n = 0)` | No labeled posting exercises that metric (e.g. no labeled salaries). Label more postings of that kind |
+| `<metric>: -0.0xx [lo, hi] ...: FAIL` | A clear regression against the baseline (whole paired CI below 0 and a drop ≥ 0.02). Read the error analysis for the new version; don't ship it |
+| `no golden labels yet: gate inactive` | Not a failure: the gate passes until dev labels exist |
+
+**The holdout.** Never read holdout labels or holdout results while iterating on a prompt; `make error-analysis` only reads dev for this reason. `make eval-holdout` runs only before a release, and only when I ask for it. Labeling holdout postings in `make label` is fine; looking at how the model does on them is what spoils them.
 
 ## Common incidents
 

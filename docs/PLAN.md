@@ -2,7 +2,7 @@
 
 AI Job Radar watches AI startup job boards, turns each posting into structured fields (skills, pay, seniority, remote policy), and emails people the roles that match them. It is built in seven milestones over three weeks (data first, then the LLM, then evals, then users), then run in production through week 8. I am its first user.
 
-**Current milestone:** M2 (code complete 2026-11-21; waiting on API keys for the first live extraction run)
+**Current milestone:** M3 (code complete 2026-11-29; waiting on golden-set labels)
 
 ## Roadmap
 
@@ -146,21 +146,21 @@ Make quality a number that can block a release. This is the milestone interviewe
 
 **Build: extraction evals**
 
-- [ ] Golden set of about 200 postings, split by track, stage and ATS, labeled by you with a small Streamlit labeling tool; keep 20% as an untouched holdout
-- [ ] Automatic labels: wherever the ATS publishes structured pay, location or remote status, use it as ground truth for those fields
-- [ ] Field-level metrics: exact match for seniority, track and remote policy; salary within tolerance; precision and recall for required and preferred skills
-- [ ] Code checks on every output: schema valid, evidence IDs exist, salary numbers appear in the cited text, no skills outside the taxonomy
+- [ ] Golden set of about 200 postings, split by track, stage and ATS, labeled by you with a small Streamlit labeling tool; keep 20% as an untouched holdout (code built 2026-11-29; needs labels). Sampled: 200 postings (160 dev / 40 holdout) from 103 companies (redrawn without internships, D-033), D-025; labeling tool `make label`, D-024
+- [x] Automatic labels: wherever the ATS publishes structured pay, location or remote status, use it as ground truth for those fields. Pay is independent truth; remote is a hint and only Remote/Hybrid are labeled; location isn't auto-labeled (D-026). 91 golden items have an auto label
+- [x] Field-level metrics: exact match for seniority, track and remote policy; salary within tolerance; precision and recall for required and preferred skills (`evals/metrics.py`, D-027)
+- [x] Code checks on every output: schema valid, evidence IDs exist, salary numbers appear in the cited text, no skills outside the taxonomy (M2's `validate.py`; the eval runs the same `extract_core`, D-029)
 
 **Build: matching evals**
 
-- [ ] Relevance labels: rate the top 20 results for 5–10 real profiles (yours plus friends'), then compute NDCG@10 and precision@5
-- [ ] LLM-as-judge for whether each "why it matches" note is faithful to the posting; hand-label 50 notes first and report the judge's agreement with you (for example Cohen's kappa) before trusting it
+- [ ] Relevance labels: rate the top 20 results for 5–10 real profiles (yours plus friends'), then compute NDCG@10 and precision@5 (code built 2026-11-29; needs labels): `make label` → Relevance, `make eval-match`, D-030
+- [ ] LLM-as-judge for whether each "why it matches" note is faithful to the posting; hand-label 50 notes first and report the judge's agreement with you (for example Cohen's kappa) before trusting it (code built 2026-11-29; needs labels): `make judge`, `make judge-calibrate`, D-031
 
 **Build: the release gate**
 
-- [ ] Eval report with bootstrap confidence intervals, so you can tell noise from a real improvement
-- [ ] GitHub Action that runs the suite whenever prompts or model config change, and fails on a regression past thresholds you set
-- [ ] Error-analysis notebook: read 30 failures, group them by type, fix the biggest group, re-run
+- [x] Eval report with bootstrap confidence intervals, so you can tell noise from a real improvement (`make eval`; Clopper–Pearson for 0/1 metrics, paired bootstrap for comparisons, D-027)
+- [x] GitHub Action that runs the suite whenever prompts or model config change, and fails on a regression past thresholds you set. The `eval-gate` CI job checks committed, stamped reports with no API calls (D-023, D-028); it stays inactive until dev labels exist. `default_min_drop = 0.02` is a proposal I still have to confirm
+- [ ] Error-analysis notebook: read 30 failures, group them by type, fix the biggest group, re-run (code built 2026-11-29; needs labels): `make error-analysis` writes the grouped failures to `evals/private/`
 
 **What you're learning**
 
@@ -171,7 +171,9 @@ Make quality a number that can block a release. This is the milestone interviewe
 - Small-sample statistics: when a 2-point gain is just noise
 - Error analysis, which is the real improvement loop: look at the data, sort failures into types, fix, measure
 
-**Done when:** a deliberately bad prompt change fails CI, and you have one before-and-after improvement backed by numbers.
+**Status (2026-11-29):** code complete, 818 tests pass, ruff and mypy strict are clean. The golden set is drawn but unlabeled, so no metric has a value yet. Design choices are D-023 to D-032; the workflow is in `runbook.md` → M3 evals.
+
+**Done when:** a deliberately bad prompt change fails CI, and you have one before-and-after improvement backed by numbers. (Not yet: both need labels.)
 
 ## M4 — Product surface (Nov 23–25, about 6 hours)
 

@@ -22,6 +22,9 @@ dev = [
   "pytest>=8.0",
   "ruff>=0.6",
 ]
+evals = [
+    "streamlit==1.67.0",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -54,3 +57,11 @@ select = [
 python_version = "3.12"
 strict = true
 files = ["src", "tests", "migrations"]
+
+# streamlit is in the optional `evals` group (only the labeling tool uses it), so CI's
+# `uv sync --locked` doesn't install it. Without this, mypy fails on label_app.py's
+# import there; where it is installed, its own type hints (py.typed) are still used.
+# pandas comes with streamlit and ships no type hints, so it is treated as Any.
+[[tool.mypy.overrides]]
+module = ["streamlit", "streamlit.*", "pandas", "pandas.*"]
+ignore_missing_imports = true

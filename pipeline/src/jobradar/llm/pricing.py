@@ -35,6 +35,13 @@ PRICES: dict[str, ModelPrice] = {
     "claude-haiku-5-5": ModelPrice(
         input=0.10, output=0.50, cache_read=0.01, cache_write=0.125, cache_in_input=False
     ),
+    # The M3 judge (prompts/judge_why). $2 / $10 per MTok, cache reads $0.10; the
+    # 5-minute cache write is 1.25x input = $2.50 (the provider marks the system prompt
+    # `ephemeral`, which is the 5-minute TTL). From the claude-api skill reference
+    # (shared/models.md and shared/prompt-caching.md, cached 2026-11-03).
+    "claude-sonnet-5-5": ModelPrice(
+        input=2.00, output=10.00, cache_read=0.10, cache_write=2.50, cache_in_input=False
+    ),
     "gpt-6.2-sol": ModelPrice(
         input=2.00, output=10.00, cache_read=0.10, cache_write=None, cache_in_input=True
     ),

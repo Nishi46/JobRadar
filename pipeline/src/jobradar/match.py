@@ -3,9 +3,9 @@
 Stage 1 is all code (DESIGN.md §4), because the filtered fields are hard constraints and
 skill overlap is set arithmetic:
 
-1. **Candidates**: open postings whose extracted facts are `ok` and *fresh* (extracted
-   from the posting's current content_hash; stale facts describe text that no longer
-   exists), first seen within `since_days`.
+1. **Candidates**: open postings, not internships (roles.py, D-033), whose extracted
+   facts are `ok` and *fresh* (extracted from the posting's current content_hash; stale
+   facts describe text that no longer exists), first seen within `since_days`.
 2. **Filters** (`passes_filters`): permissive by design (D-004). A posting wrongly
    filtered out is a miss nobody ever sees; a borderline one that gets through is
    visible and becomes feedback. So `unknown` passes, and the pay filter uses the most
@@ -50,6 +50,7 @@ from jobradar.llm_runs import record_run
 from jobradar.profiles import MatchFilters, ProfileFacts, ProfileNotFoundError, get_profile
 from jobradar.prompts import load_prompt
 from jobradar.render import render_candidates, render_profile, render_taxonomy
+from jobradar.roles import is_internship
 from jobradar.taxonomy import SKILL_CODES
 from jobradar.tracing import init_tracing, llm_span
 
@@ -246,7 +247,10 @@ def stage1(
     first_seen only says which board was polled first), then the posting with more skill
     evidence, then the stable shuffle.
     """
-    passed = [(r, fit_score(r, facts)) for r in rows if passes_filters(r, filters)]
+    # Internships are never shown (roles.py, D-033). This is a product rule, not one of
+    # the user's filters, so it applies before them and isn't counted as "passed".
+    eligible = [r for r in rows if not is_internship(r.title)]
+    passed = [(r, fit_score(r, facts)) for r in eligible if passes_filters(r, filters)]
     passed.sort(
         key=lambda rs: (
             -rs[1],

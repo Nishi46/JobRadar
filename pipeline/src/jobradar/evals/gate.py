@@ -1,0 +1,152 @@
+"""The CI eval gate (`make eval-gate`): is the committed eval report still the truth?
+
+CI can't run the eval itself (that needs an API key, costs money, and the posting text
+is gitignored). Instead the gate checks that someone ran `make eval` on exactly what is
+committed, and that the result is good enough. No network, no database, no API key:
+it reads committed files only.
+
+Steps:
+
+1. The prompt the pipeline uses is the latest `prompts/extract_posting.v*.md`.
+2. No dev labels yet -> "gate inactive", exit 0. Before labeling starts there is nothing
+   to check, and a red CI for everyone would only teach people to ignore it.
+3. Its dev report (`evals/reports/extraction.dev.<prompt>.v<N>.json`) must exist and
+   its stamps must match the files on disk: the prompt file's sha256, the model in the
+   prompt's frontmatter, the manifest's and the dev labels' sha256, and it must cover
+   every dev label. This is the step that catches "edited a prompt without bumping its
+   version" and "changed the prompt or the labels without re-running make eval".
+4. Every absolute threshold in `thresholds.toml` holds.
+5. Unless this prompt IS the baseline, the baseline's dev report must be just as fresh
+   (same manifest and labels: re-running it is free, its outputs are cached), and no
+   metric may show a clear regression against it (see report.py for the rule).
+
+Exit 1 with one line per problem on failure. The holdout is never read here.
+"""
+
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from jobradar.evals import io, paths
+from jobradar.evals.report import (
+    check_regressions,
+    check_thresholds,
+    format_comparison,
+    load_thresholds,
+    read_report,
+    report_path,
+)
+from jobradar.evals.schema import EvalReport
+from jobradar.extract import PROMPT_NAME
+from jobradar.prompts import Prompt, load_prompt
+
+INACTIVE = "no golden labels yet: gate inactive"
+
+
+@dataclass
+class GateResult:
+    active: bool
+    failures: list[str] = field(default_factory=list)
+    lines: list[str] = field(default_factory=list)  # what passed, for the CI log
+
+    @property
+    def passed(self) -> bool:
+        return not self.failures
+
+
+def _prompt_path(prompt: Prompt) -> Path:
+    return paths.PROMPTS / f"{prompt.name}.v{prompt.version}.md"
+
+
+def stamp_problems(report: EvalReport, prompt: Prompt, n_labels: int) -> list[str]:
+    """Why this report no longer describes the committed prompt, model, and golden set."""
+    rerun = f'run `make eval ARGS="--prompt-version {prompt.version}"` and commit the report'
+    problems = []
+    if io.sha256_file(_prompt_path(prompt)) != report.prompt_sha256:
+        problems.append(
+            f"{prompt.name} v{prompt.version}: the prompt file changed since its report was "
+            "made. A changed prompt needs a NEW version file (CLAUDE.md), then "
+            f"`make eval`; if this edit is intended for v{prompt.version}, {rerun}"
+        )
+    if prompt.model != report.model:
+        problems.append(
+            f"{prompt.name} v{prompt.version}: report is for model {report.model!r}, the "
+            f"prompt now says {prompt.model!r}; a model change is a version bump, then {rerun}"
+        )
+    if io.sha256_file(paths.MANIFEST) != report.manifest_sha256:
+        problems.append(f"{prompt.name} v{prompt.version}: the manifest changed; {rerun}")
+    if io.sha256_file(paths.labels_path("dev")) != report.labels_sha256:
+        problems.append(f"{prompt.name} v{prompt.version}: the dev labels changed; {rerun}")
+    if report.n_items != n_labels:
+        problems.append(
+            f"{prompt.name} v{prompt.version}: report scores {report.n_items} items but "
+            f"there are {n_labels} dev labels (a --limit run?); {rerun}"
+        )
+    return problems
+
+
+def _fresh_report(prompt: Prompt, n_labels: int, result: GateResult) -> EvalReport | None:
+    path = report_path("dev", prompt.name, prompt.version)
+    report = read_report(path)
+    if report is None:
+        result.failures.append(
+            f"no dev report for {prompt.name} v{prompt.version} at {path}: run "
+            f'`make eval ARGS="--prompt-version {prompt.version}"` and commit it'
+        )
+        return None
+    problems = stamp_problems(report, prompt, n_labels)
+    result.failures.extend(problems)
+    return None if problems else report
+
+
+def run_gate() -> GateResult:
+    prompt = load_prompt(PROMPT_NAME, prompts_dir=paths.PROMPTS)
+    labels = io.read_labels("dev")
+    if not labels:
+        return GateResult(active=False, lines=[INACTIVE])
+    result = GateResult(active=True)
+    result.lines.append(f"gate: {prompt.name} v{prompt.version}, {len(labels)} dev labels")
+
+    report = _fresh_report(prompt, len(labels), result)
+    if report is None:
+        return result  # thresholds on a stale report would mean nothing
+
+    th = load_thresholds()
+    for check in check_thresholds(report.metrics, th):
+        (result.lines if check.passed else result.failures).append(check.message)
+
+    base_name, base_version = th.baseline_ref()
+    if (base_name, base_version) == (prompt.name, prompt.version):
+        result.lines.append(f"{prompt.name} v{prompt.version} is the baseline: no regressions")
+        return result
+    base_prompt = load_prompt(base_name, base_version, prompts_dir=paths.PROMPTS)
+    base = _fresh_report(base_prompt, len(labels), result)
+    if base is None:
+        return result
+
+    # Imported here: metrics pulls in the bootstrap, which nothing above needs.
+    from jobradar.evals.metrics import compare
+
+    checks = check_regressions(compare(base, report), th)
+    result.lines.append(format_comparison(base, report, checks))
+    result.failures.extend(c.message for c in checks if c.failed)
+    return result
+
+
+def main() -> int:
+    result = run_gate()
+    for line in result.lines:
+        print(line)
+    if not result.active:
+        return 0
+    if result.failures:
+        print(f"\nEVAL GATE FAILED ({len(result.failures)} problem(s)):")
+        for failure in result.failures:
+            print(f"  - {failure}")
+        return 1
+    print("\neval gate passed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

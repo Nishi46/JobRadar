@@ -2,7 +2,7 @@
 
 AI Job Radar watches AI-startup job boards (Greenhouse, Ashby and Lever public APIs), turns each posting into structured fields, ranks postings against a profile, and emails the matches. It's a portfolio project for learning production LLM engineering and evals. See [`docs/PLAN.md`](docs/PLAN.md) for the milestones and [`docs/DESIGN.md`](docs/DESIGN.md) for the design.
 
-**Status:** M1 (ingestion) is done. M2 (LLM extraction and matching) is code complete and tested with faked providers; the first live run is waiting on API keys. M3 (evals) is next.
+**Status:** M1 (ingestion) is done. M2 (LLM extraction and matching) has run on all 4,668 real postings; one live check (is my match feed sensible?) is still open. M3 (the eval harness) is code complete; the 200-posting golden set is drawn and waiting on labels.
 
 ## Quickstart
 
@@ -13,7 +13,7 @@ cp .env.example .env   # local-only dummy credentials
 make dev               # start Postgres, apply migrations
 make seed              # load the ~165 seed boards into `boards`
 make ingest            # fetch every due board into `postings` (about 3.5 min the first time)
-make test lint         # 556 tests on a separate test DB; ruff + mypy strict
+make test lint         # 818 tests on a separate test DB; ruff + mypy strict
 ```
 
 M2 needs `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` in `.env` (Langfuse keys are optional; tracing is off without them). These cost money:
@@ -26,6 +26,21 @@ make cost                                                     # LLM spend for th
 ```
 
 Run `make ingest` hourly from cron to build history; see [`docs/runbook.md`](docs/runbook.md).
+
+M3 evals (see the runbook's "M3 evals" section and [`docs/LABELING.md`](docs/LABELING.md)). Only `eval`, `eval-holdout` and `judge` make API calls, and cached reruns are free:
+
+```sh
+make golden-sample      # once: draw the 200-posting golden set (manifest, snapshots, ATS auto labels)
+make golden-snapshot    # new machine: rebuild the gitignored snapshots from the committed manifest
+make label              # blind labeling tool (Streamlit, http://localhost:8501)
+make eval               # extraction eval on the dev split: report with 95% CIs (costs money on a cache miss)
+make eval-holdout       # same on the holdout: only before a release
+make eval-gate          # the CI gate: committed reports vs prompts, labels, thresholds (no API calls)
+make error-analysis     # group the latest dev run's failures (writes to gitignored evals/private/)
+make eval-match PROFILE=me   # NDCG@10 and precision@5 from your relevance labels
+make judge              # LLM judge on "why it matches" notes (costs money)
+make judge-calibrate    # Cohen's kappa between the judge and your hand labels
+```
 
 ## How ingestion works
 
@@ -77,5 +92,6 @@ Details: [`docs/DATA_MODEL.md`](docs/DATA_MODEL.md), decisions in [`docs/DECISIO
 | `docs/` | Plan, design, data model, decisions, runbook, learning log |
 | `infra/` | Docker Compose (local Postgres) |
 | `prompts/` | Versioned prompt files (`extract_posting.v1.md`, ...) |
-| `evals/` | M3 |
+| `evals/` | Golden-set manifest, labels, thresholds and reports (committed); snapshots, cache and anything personal (gitignored) |
+| `pipeline/src/jobradar/evals/` | The eval harness: sampling, labeling tool, metrics, runner, CI gate, matching eval, judge |
 | `web/` | M4 |
