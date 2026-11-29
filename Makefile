@@ -5,7 +5,8 @@ export
 
 COMPOSE := docker compose -f infra/docker-compose.yml
 
-.PHONY: dev down seed poll work ingest extract match profile cost test test-db lint eval eval-holdout
+.PHONY: dev down seed poll work ingest extract match profile cost test test-db lint eval eval-holdout \
+	golden-sample golden-snapshot label eval-gate error-analysis eval-match judge judge-calibrate
 
 # Start Postgres, wait for its healthcheck, then apply migrations.
 # Starting the API gets added here in M4.
@@ -58,13 +59,18 @@ down:
 # each test empties the tables inside a rolled-back transaction, which took ~7 s per test
 # against the full 4,668-posting backfill. Created and migrated on demand; safe to rerun.
 TEST_DB ?= jobradar_test
+# Defaults match .env.example, so CI (which has no .env) builds the same URL.
+POSTGRES_USER ?= jobradar
+POSTGRES_PASSWORD ?= jobradar
+POSTGRES_PORT ?= 5440
 TEST_DATABASE_URL ?= postgresql+psycopg://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@localhost:$(POSTGRES_PORT)/$(TEST_DB)
 
+# jobradar.testdb exits 2 when no server is reachable: then migrations are skipped too and
+# the database tests skip themselves (the CI job without Postgres relies on this).
 test-db:
-	@$(COMPOSE) exec -T postgres psql -U $(POSTGRES_USER) -d postgres -tAc \
-		"SELECT 1 FROM pg_database WHERE datname = '$(TEST_DB)'" | grep -q 1 \
-		|| $(COMPOSE) exec -T postgres createdb -U $(POSTGRES_USER) $(TEST_DB)
-	cd pipeline && DATABASE_URL=$(TEST_DATABASE_URL) uv run alembic upgrade head
+	@cd pipeline && export DATABASE_URL=$(TEST_DATABASE_URL); \
+	uv run python -m jobradar.testdb; rc=$$?; \
+	if [ $$rc -eq 0 ]; then uv run alembic upgrade head; elif [ $$rc -ne 2 ]; then exit $$rc; fi
 
 test: test-db
 	cd pipeline && DATABASE_URL=$(TEST_DATABASE_URL) uv run pytest
@@ -75,11 +81,45 @@ lint:
 	cd pipeline && uv run ruff format --check .
 	cd pipeline && uv run mypy
 
-# Stubs exit non-zero so a stub can never be mistaken for a passing eval.
-eval:
-	@echo "make eval: the eval harness arrives in M3." >&2
-	@exit 1
+# --- M3 evals (jobradar/evals/) -----------------------------------------------------
+# Posting text and anything from a real profile stay in gitignored evals/ folders; only
+# ids, labels and numbers are committed (jobradar/evals/paths.py).
 
+# Draw the golden set from the database: manifest, snapshots, holdout split, ATS labels.
+golden-sample:
+	cd pipeline && uv run python -m jobradar.evals.sample $(ARGS)
+
+# Rebuild the gitignored snapshots for an existing manifest (e.g. on a new machine).
+golden-snapshot:
+	cd pipeline && uv run python -m jobradar.evals.sample --snapshot-only
+
+# The blind labeling tool (Streamlit) at http://localhost:8501
+label:
+	cd pipeline && uv run --group evals streamlit run src/jobradar/evals/label_app.py
+
+# Extraction eval on the dev split (costs money on a cache miss; reruns are cached).
+eval:
+	cd pipeline && uv run python -m jobradar.evals.runner --split dev $(ARGS)
+
+# Only before a release, and only when I ask (CLAUDE.md).
 eval-holdout:
-	@echo "make eval-holdout: the eval harness arrives in M3." >&2
-	@exit 1
+	cd pipeline && uv run python -m jobradar.evals.runner --split holdout $(ARGS)
+
+# The CI gate: checks committed reports against prompts, labels and thresholds. No API calls.
+eval-gate:
+	cd pipeline && uv run python -m jobradar.evals.gate
+
+# Group the latest dev run's failures for reading (writes to gitignored evals/private/).
+error-analysis:
+	cd pipeline && uv run python -m jobradar.evals.error_analysis $(ARGS)
+
+# Ranking eval (NDCG@10, precision@5) from your relevance labels:  make eval-match PROFILE=me
+eval-match:
+	cd pipeline && uv run python -m jobradar.evals.matching $(if $(PROFILE),--profile $(PROFILE)) $(ARGS)
+
+# LLM-as-judge for "why it matches" notes, and its agreement with your hand labels.
+judge:
+	cd pipeline && uv run python -m jobradar.evals.judge run $(ARGS)
+
+judge-calibrate:
+	cd pipeline && uv run python -m jobradar.evals.judge calibrate $(ARGS)

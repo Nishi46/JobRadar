@@ -380,6 +380,22 @@ def test_stage1_demotes_other_track_below_a_weaker_skill_match() -> None:
     assert passed == 2
 
 
+def test_stage1_drops_internships_before_scoring() -> None:
+    # Internships are not roles the product is for (LABELING decision 2), whatever the
+    # profile's filters say. "Internal Tools" is not an internship.
+    intern = row(1, make_facts(required=["PY", "EVALS", "RAG"]))
+    internal = row(2, make_facts(required=["PY"]))
+    rows = [
+        CandidateRow(**{**intern.__dict__, "title": "AI Engineer Intern - Summer 2027"}),
+        CandidateRow(**{**internal.__dict__, "title": "Engineer, Internal Tools"}),
+    ]
+
+    ranked, passed = stage1(rows, PROFILE, MatchFilters(), top_k=10)
+
+    assert [r.posting_id for r, _ in ranked] == [2]
+    assert passed == 1
+
+
 # --- stage-1 tie-breaks ------------------------------------------------------------
 
 

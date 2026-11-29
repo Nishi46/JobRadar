@@ -23,7 +23,7 @@ Outcome = Literal["ok", "invalid", "refused", "truncated", "api_error"]
 
 @dataclass(frozen=True)
 class LLMCall:
-    purpose: Literal["extract_posting", "extract_profile", "rerank"]
+    purpose: Literal["extract_posting", "extract_profile", "rerank", "eval_extract", "judge"]
     prompt_name: str
     prompt_version: int
     provider: Literal["anthropic", "openai"]

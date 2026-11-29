@@ -16,6 +16,102 @@ Every non-obvious technical choice: a library, a schema shape, a metric, a thres
 
 ---
 
+## D-034 · 2026-11-29 · Pay agreement compares pay type and uses an hourly tolerance
+
+**Context:** The ATS cross-check (`validate._agrees`) compared currency and min/max within $5,000 only. A yearly tolerance applied to hourly figures made $50/hr "agree" with $4,000/hr, and an OTE range could "agree" with a base-salary range of the same numbers. The eval metrics had already fixed this on their side (D-027), so production and evals disagreed on what "the same pay" means.
+**Options considered:** Leave production as is and fix only the metrics (two definitions); convert hourly to yearly before comparing (same effect, more code); one shared `validate.pay_tolerance(pay_type)` used by both, plus a pay-type check.
+**Decision:** `_agrees` requires the same currency **and pay type**, within `pay_tolerance`: $5,000 for annual base and OTE, $5,000 / 2,080 h ≈ $2.40/hr for hourly. `evals/metrics.py` imports the same function.
+**Why:** A disagreement triggers the repair retry and sets `pay_disagreement`; a false "agree" hides a real misread, a false "disagree" wastes a retry. One function keeps the eval measuring exactly what production checks. Rows extracted before this change keep their stored flags until re-extracted.
+**Revisit if:** many postings publish hourly ranges wider than the tolerance allows for rounding (e.g. "$50-$60/hr" written as "$50-$59.99").
+
+## D-033 · 2026-11-29 · Labeling decisions for the golden set
+
+**Context:** Eleven cases in docs/LABELING.md needed a call before labeling, each with the v1 prompt's behavior as the proposed default.
+**Options considered:** Per case, the v1 behavior or a different rule (full table in LABELING.md, "Decisions").
+**Decision:** Senior/Staff → `senior`; internships and co-ops excluded from the golden set and from every match feed (`roles.is_internship`, a whole-word title match used by the sampler and by `match.stage1` before the user's filters, and the set was redrawn before any label existed: 4,541 candidates, 41 of the earlier 200 kept, no split changes); new grad → `junior`; research only when the main job is training models or new methods; Solutions Engineer → `forward_deployed`; one-sided pay, monthly and weekly pay skipped; "must be authorized to work in the US" alone → visa `no`; a place-less range → one empty-location row; the SF Bay Area as a region → `SFO-BA`; "sponsorship considered case by case" → `yes`; player-coach managers with direct reports → `manager`.
+**Why:** These are the product owner's definitions, so labels follow them rather than the model's habits. Two of them differ from prompt v1 (visa "authorized to work" and `SFO-BA`), so v1 will be scored wrong on those postings until a new prompt version adopts them, which makes them clean first targets for error analysis.
+**Revisit if:** error analysis shows a rule is ambiguous in practice (many "unsure" marks on one field), or users read a label differently than intended (e.g. visa `no` hiding roles that would in fact sponsor).
+
+## D-032 · 2026-11-29 · A separate test database, created by `python -m jobradar.testdb`
+
+**Context:** `make test` ran against the dev database, so tests competed with 4,668 real postings and could in principle touch them. Creating a second database with `docker exec ... createdb` works locally but not in CI, which has no Compose stack.
+**Options considered:** Keep one database and clean up after each test (slow, and one bad cleanup touches real data); `docker exec` from the Makefile (local only); a small Python step that connects to the server's `postgres` maintenance database and creates `jobradar_test` if missing.
+**Decision:** `make test` points `DATABASE_URL` at `jobradar_test`; `make test-db` runs `python -m jobradar.testdb` (psycopg only), then migrates it. With no reachable server it says so, migrations are skipped, and the database tests skip themselves.
+**Why:** Tests should never be able to see or slow down on dev data. Using the same driver as the app means one path works on a laptop and in CI, with nothing to `exec` into.
+**Revisit if:** tests need parallel workers with a database each, or CI gains a Postgres service and the skip path hides real failures.
+
+## D-031 · 2026-11-29 · LLM judge for why-notes: Sonnet, cited paragraphs only, gates nothing until kappa ≥ 0.6
+
+**Context:** PLAN M3 wants a judge for "is each why-it-matches note faithful to the posting", and DESIGN §6 lets a judge gate anything only once its Cohen's kappa against my labels is ≥ 0.6.
+**Options considered:** The re-ranker's own model (cheap, but a model tends to approve its own phrasing); the Haiku extractor (weaker than the writer it checks); `claude-sonnet-5-5` (other family than the GPT re-ranker, stronger than the extractor). For the input: the whole posting, or the header plus only the cited paragraphs.
+**Decision:** `prompts/judge_why.v1.md` on `claude-sonnet-5-5` ($2 / $10 per MTok). It sees the header and the paragraphs the note cites, never the profile, and returns `{faithful, unsupported_claims, reason}`, validated in code (`faithful` is true exactly when the list is empty, `reason` non-blank; anything else is an `invalid` llm_runs row, no verdict). The call is `sensitive` (D-020). Verdicts are keyed by judge prompt version; notes whose posting changed after the run are skipped. `make judge-calibrate` reports kappa with a bootstrap CI, raw agreement and the confusion matrix. The judge gates nothing until kappa ≥ 0.6.
+**Why:** A claim true somewhere else in the posting but not in what the note cites is still unsupported: that is D-021's grounding rule, checked by meaning instead of by id. Keeping the profile out keeps personal data out of one more prompt and keeps the question about the posting. An uncalibrated judge is just one more model nobody has measured.
+**Revisit if:** kappa stays below 0.6 after a prompt revision (try the whole posting, or a different model), or the judge's cost per note makes judging every run too expensive.
+
+## D-030 · 2026-11-29 · Matching eval: linear-gain NDCG@10 within the run, precision@5 at grade ≥ 2, stage-1 vs final
+
+**Context:** Ranking quality needs hand labels (grade 0–3 per posting per profile), and there will be only a handful of profiles and partial labels.
+**Options considered:** Exponential gain (2^grade − 1) vs linear gain; an ideal ranking over every labeled posting vs only this run's; hiding unlabeled items vs scoring them 0 and reporting coverage; labels keyed by match run vs by (profile, posting).
+**Decision:** NDCG@10 with gain = grade and a log2 discount, ideal = the run's own labeled items sorted by grade, unlabeled = 0, plus a condensed NDCG (unlabeled removed) and `coverage@10` so missing labels are visible. precision@5 counts grade ≥ 2 ("would open") and divides by min(5, matches). Labels are keyed by (profile, stable posting key), so they carry over to later runs. The same metrics are computed for `stage1_rank`, and final − stage1 is the re-ranker's measured value. Profiles are the unit of n; one profile gives no interval.
+**Why:** With four grades, exponential gain makes one "would apply" worth seven "maybe"s, which overweights my noisiest call. Scoring within the run measures ordering, which is what the re-rank changes; candidate recall is a different question. Keying by posting means a new re-rank prompt can be scored without relabeling. The stage-1 comparison is the number that says whether the paid re-rank call is worth it.
+**Revisit if:** there are enough profiles for intervals to mean something, or coverage@10 is routinely low (label deeper, or switch to a recall-style metric).
+
+## D-029 · 2026-11-29 · Eval runs share a DB-free `extract_core` with the pipeline, cache by (prompt sha, model, key, hash), and record as `eval_extract`
+
+**Context:** An eval is only honest if it runs the exact production extraction (call, validate, repair retry, pay decision), but the eval reads snapshots, not the database, and is rerun many times while labels grow.
+**Options considered:** A separate eval copy of the extraction logic (drifts from production); running the eval through the queue and DB (needs the DB and real postings that may have changed); refactoring the logic into a DB-free core both callers use.
+**Decision:** `extract.extract_core` holds call → validate → repair retry → pay logic; `extract_posting` wraps it with the DB, llm_runs, D-009 ordering and verdict annotation. Behavior is unchanged and every existing extraction test passes unmodified. The runner caches each final outcome in `evals/cache/`, keyed by (prompt file sha256, model, posting key, content_hash); labels are not in the key, so relabeling re-scores for free. The posting key is there because the header (company, ATS hints) is part of the prompt but not of `content_hash`. API errors are never cached and stop the run. Migration 0004 adds `llm_runs.purpose` values `eval_extract` and `judge`.
+**Why:** One core means the eval measures what users get. The cache key is everything the outcome depends on, so editing a prompt even without a version bump misses the cache. Separate purposes keep eval spend and failures out of `make cost` and the M2 production checks.
+**Revisit if:** run-to-run variance matters enough to need several samples per posting (the cache stores one), or the header gains fields that change without the key changing.
+
+## D-028 · 2026-11-29 · The CI gate: point-value thresholds, paired regressions, and stamps that enforce "bump the version, run make eval"
+
+**Context:** CLAUDE.md says every prompt or model change bumps its version and passes `make eval`, but CI can't run the eval (D-023), so it has to check that someone did.
+**Options considered:** Judge thresholds on the CI lower bound (much stricter than the targets I wrote); on the point value. For regressions: any drop; a drop whose paired CI is below 0; that plus a minimum size.
+**Decision:** Absolute thresholds are DESIGN §6's numbers, checked on the point value, with the CI shown beside them (`evals/thresholds.toml`). A thresholded metric with no data fails. A regression is a paired-diff CI whose upper bound is below 0 AND a drop of at least `default_min_drop = 0.02`. The 0.02 was proposed by Claude, not taken from DESIGN; I confirmed it on 2026-11-29. With no dev labels the gate prints "gate inactive" and passes. Otherwise the committed report must match the files on disk: prompt sha256, the model in the prompt frontmatter, manifest sha256, dev labels sha256, and full label coverage (no `--limit` reports).
+**Why:** The targets are stated as plain numbers, so a lower-bound rule would quietly be a stricter rule than the one I set. A drop whose interval overlaps 0 is noise, and the minimum size stops a statistically clear but tiny wobble from blocking a change. The stamps are what turn "edited a prompt without bumping it" or "changed labels without re-running" into a red build. A gate that passes because nothing was measured is worse than no gate.
+**Revisit if:** the golden set grows enough that 0.02 drops become routinely "clear" and meaningless, or a metric needs its own `min_drop`.
+
+## D-027 · 2026-11-29 · Metric scoring and intervals: Clopper–Pearson for 0/1, bootstrap over postings, paired bootstrap for comparisons
+
+**Context:** About 160 dev postings, and claims like "0 invented salaries" that live exactly at 0%. DESIGN §6 sets targets but not how to score edge cases (unsure fields, failed extractions, hourly pay, ranges with no place).
+**Options considered:** Percentile bootstrap for everything (collapses to [0, 0] when nothing is observed, claiming certainty); Wilson; exact Clopper–Pearson. Averaging per-posting precision vs micro-averaging counts.
+**Decision:** 0/1 metrics (accuracies, rates) use the exact Clopper–Pearson interval. Micro precision/recall/F1 use a percentile bootstrap over postings, with the counts re-summed in every resample. `compare` uses a paired bootstrap over shared postings. Hourly ranges use a tolerance of 5,000 / 2,080 ≈ $2.40/hr. A gold range with no location matches predicted ranges at any location. A failed extraction (`pred = None`) is wrong wherever a value was required and is otherwise counted once, in `extraction_failed_rate`, not again as an abstention. Fields marked unsure aren't scored.
+**Why:** 0 failures in 100 postings still allows a true rate up to ~3.6%, and only the exact interval says so. Resampling postings, not skills or ranges, respects that one posting's items are correlated. Pairing cancels "some postings are just hard", so a real change shows up with far fewer items. The $5,000 tolerance was written for annual pay, and on hourly figures it would accept almost anything (D-018's revisit condition).
+**Revisit if:** the golden set grows enough that the choice of interval stops mattering, or labelers use `unsure` so often that metrics drift toward the easy postings.
+
+## D-026 · 2026-11-29 · ATS auto labels: pay is independent truth, remote is only a hint
+
+**Context:** PLAN M3 says to use structured ATS pay, location and remote fields as ground truth wherever they exist. They don't all mean the same thing.
+**Options considered:** Auto-label every structured field; auto-label pay only; auto-label pay plus the unambiguous remote values.
+**Decision:** Pay (Ashby Salary components, Lever `salaryRange`) is an auto label, and ATS pay matching ignores location, because Ashby tier titles are levels or zones ("L5 • Senior", "Zone A"), not places. Remote is auto-labeled only for Remote and Hybrid (and not when a location string says remote); OnSite is never auto-labeled. Missing ATS pay is "unknown", never "no pay". Greenhouse gets no auto labels. `ats_remote_accuracy` is read as "follows the hint where the hint is right", not independent accuracy.
+**Why:** The model never sees ATS pay (D-018), so it is an honest label for thousands of postings, not just 200. The workplace type IS shown to the model in paragraph 0, so it can't be an independent check, and employers pick OnSite for hybrid offices (33 of 141 Lever onsite postings say hybrid in the text). A wrong auto label is worse than none, because it quietly scores the model against a wrong answer.
+**Revisit if:** the hand labels show ATS Remote/Hybrid disagreeing with the text often, or Ashby tier titles turn out to be places often enough to score location.
+
+## D-025 · 2026-11-29 · Golden-set sampling: stratified on predicted track, capped per company, hash-based holdout per posting
+
+**Context:** The real data is ~72% Ashby and ~65% `other`, with a few very large boards, so a random 200 would have a handful of Lever postings, almost no `research` and one company's boilerplate repeated (the 7AI lesson).
+**Options considered:** Plain random sampling; stratify on the model's predicted track (biased by the model's own mistakes); stratify on hand labels (impossible before labeling). For the holdout: a seeded random split; a key hash per posting; a split per company.
+**Decision:** Strata on predicted track: 55% AI tracks (balanced across the four), 20% `other`, 10% `unknown` or mixed, 15% uniform random. Within strata a greedy balancer spreads ATS, stage, pay_source, company and track; at most 4 postings per company. Holdout = salted sha256 of the posting key < 0.2, stratified so it mirrors dev. The real draw: 200 postings, 160 dev / 40 holdout, from 103 companies (redrawn without internships, D-033) (seed 20261129).
+**Why:** Stratifying makes the rare, important cases (research, Lever, pay in text) measurable. The bias of stratifying on predictions is known: the random stratum alone gives an unbiased overall estimate. A key hash means a redraw never moves an item between splits. The risk of splitting per posting rather than per company is that one company's boilerplate can sit in both dev and holdout, so a prompt tuned on dev may look better on holdout than it should; a per-company split avoids that but makes a 40-item holdout lumpier. The cap of 4 limits the leak.
+**Revisit if:** holdout results run noticeably better than dev on companies that appear in both (switch to a per-company split), or the random stratum's numbers disagree with the stratified ones.
+
+## D-024 · 2026-11-29 · Blind labeling: never show the model's answer, ATS pay or auto labels
+
+**Context:** Labeling 200 postings by hand is slow, and pre-filling the form with the model's extraction would make it much faster.
+**Options considered:** Pre-filled (correct the model's answer: fast, but anchored on it); hybrid (pre-fill only some fields); blind (label from the text alone). I chose blind.
+**Decision:** The labeling tool shows the posting text with paragraph ids and the header (company, title, locations, departments, ATS hints), never the model's extraction, ATS pay or auto labels, and doesn't link to the live posting (an Ashby page shows its pay box). Labels follow `docs/LABELING.md`, not the model's habits. The relevance view shows the run's postings in a fixed shuffle without the ranker's order or why-notes.
+**Why:** A person correcting a pre-filled answer accepts most of it, so the gold drifts toward the model and the eval ends up measuring agreement with itself. Hiding ATS pay keeps the auto labels an independent second opinion on the same postings.
+**Revisit if:** labeling is so slow the golden set never reaches 200; then pre-fill only fields with an independent source, never the model's answer.
+
+## D-023 · 2026-11-29 · Golden-set text stays out of git; CI checks stamped reports and makes no API calls
+
+**Context:** The eval needs the labeled posting text, but the text belongs to the employers (CLAUDE.md), and a CI that calls the model needs an API key and costs money on every push.
+**Options considered:** Commit the text and run extraction in CI (simple and fully reproducible, but republishes postings and spends on every run); keep the text out of git and have CI check committed, stamped reports. I chose the second.
+**Decision:** Committed: the manifest (ids and hashes), labels, auto labels, thresholds and reports (numbers only). Gitignored: `evals/snapshots/` (the text), `evals/cache/` (model outputs) and `evals/private/` (anything from a real profile, error-analysis dumps). `make golden-snapshot` rebuilds the snapshots from the database on a new machine. `make eval-gate` in CI reads committed files only: no network, database or API key.
+**Why:** Posting text stays where it belongs, and personal data never reaches git. The stamps (D-028) make a stale report fail, so CI still enforces "re-run the eval", just without paying for it.
+**Revisit if:** a posting changes before a new machine snapshots it, often enough that labels can't be reproduced (keep encrypted snapshots somewhere private), or the project gets a CI budget for real eval runs.
+
 ## D-022 · 2026-11-25 · Stage-1 score: smoothed overlap x soft track weight, day-level freshness, stable shuffle for ties
 
 **Context:** The first live feed (one real profile with 23 of 34 skill codes, the full 4,668-posting backfill) was broken: 1,264 postings tied at a perfect overlap of 1.0, mostly ones asking for a single skill, and 671 of those were `other` (sales, ops). Ties went to the newest `first_seen`, but a bulk ingest stamps every posting within ~3 minutes in board order, so "newest" meant "company name late in the alphabet" and four companies took all 20 slots. The profile's own `tracks` played no part unless set as a hard filter.

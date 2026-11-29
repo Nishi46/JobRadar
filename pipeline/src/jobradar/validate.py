@@ -27,6 +27,8 @@ from jobradar.taxonomy import SKILL_CODES
 
 # DESIGN §6 scores salary "correct within $5K", so the cross-check uses the same bar.
 PAY_AGREEMENT_TOLERANCE = 5_000
+# 40 h x 52 weeks: turns the yearly tolerance into an hourly one (see pay_tolerance).
+HOURS_PER_YEAR = 2080
 
 _CURRENCY = re.compile(r"[A-Z]{3}")
 
@@ -420,11 +422,27 @@ def ats_salary_ranges(
     return ranges or None
 
 
+def pay_tolerance(pay_type: PayType) -> float:
+    """How far two figures of this pay type may differ and still agree.
+
+    $5,000 is a yearly amount. Applied as is to hourly figures it accepted $50/hr against
+    $4,000/hr, so hourly ranges get the same $5,000 a year spread over 2,080 hours
+    (about $2.40/hr). The eval metrics use this same function, so production and evals
+    agree on what "the same pay" means.
+    """
+    if pay_type == "hourly":
+        return PAY_AGREEMENT_TOLERANCE / HOURS_PER_YEAR
+    return float(PAY_AGREEMENT_TOLERANCE)
+
+
 def _agrees(llm: SalaryRange, ats: SalaryRange) -> bool:
+    # pay_type must match too: OTE is not base salary, and an hourly rate is not a salary.
+    tolerance = pay_tolerance(ats.pay_type)
     return (
         llm.currency == ats.currency
-        and abs(llm.min - ats.min) <= PAY_AGREEMENT_TOLERANCE
-        and abs(llm.max - ats.max) <= PAY_AGREEMENT_TOLERANCE
+        and llm.pay_type == ats.pay_type
+        and abs(llm.min - ats.min) <= tolerance
+        and abs(llm.max - ats.max) <= tolerance
     )
 
 
@@ -437,8 +455,8 @@ def decide_pay(llm_ranges: list[SalaryRange], ats_ranges: list[SalaryRange] | No
 
     ATS pay wins whenever it exists: it's structured data the employer entered, so it
     can't be misread. They agree when every ATS range has some model range with the same
-    currency within $5,000 on both min and max (extra model ranges, e.g. more cities, are
-    fine). Location is not compared: ATS tiers rarely carry a usable one.
+    currency and pay type within pay_tolerance on both min and max (extra model ranges,
+    e.g. more cities, are fine). Location is not compared: ATS tiers rarely carry a usable one.
 
     ATS pay with NO model ranges is not a disagreement: many postings publish pay only in
     the ATS, and the text genuinely states none. Flagging it would spend the retry asking
@@ -456,7 +474,7 @@ def decide_pay(llm_ranges: list[SalaryRange], ats_ranges: list[SalaryRange] | No
         detail = None
         if unmatched:
             detail = (
-                f"ATS range(s) with no text range within {PAY_AGREEMENT_TOLERANCE} in the "
+                f"ATS range(s) with no text range of the same pay type within tolerance in the "
                 f"same currency: {_describe(unmatched)}. Text ranges: {_describe(llm_ranges)}."
             )
         return PayDecision(

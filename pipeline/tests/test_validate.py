@@ -16,6 +16,7 @@ from jobradar.validate import (
     amounts_in_text,
     ats_salary_ranges,
     decide_pay,
+    pay_tolerance,
     validate_facts,
 )
 
@@ -557,6 +558,23 @@ def test_every_ats_range_needs_a_matching_llm_range() -> None:
     ats = [sr(180000, 220000), sr(150000, 190000)]
     assert decide_pay([sr(180000, 220000)], ats).disagreement
     assert not decide_pay([sr(150000, 190000), sr(180000, 220000)], ats).disagreement
+
+
+def test_hourly_uses_an_hourly_tolerance() -> None:
+    # $5,000 applied to an hourly figure made $50/hr "agree" with $4,000/hr. Hourly ranges
+    # use the same $5,000 a year spread over 2,080 hours, about $2.40/hr.
+    ats = [sr(50, 60, pay_type="hourly")]
+    assert decide_pay([sr(4000, 4060, pay_type="hourly")], ats).disagreement
+    assert decide_pay([sr(53, 60, pay_type="hourly")], ats).disagreement
+    assert not decide_pay([sr(52, 62, pay_type="hourly")], ats).disagreement
+    assert pay_tolerance("hourly") == pytest.approx(5000 / 2080)
+    assert pay_tolerance("annual_base") == pay_tolerance("ote") == 5000
+
+
+def test_pay_type_must_match() -> None:
+    # Same numbers, different kind of pay: OTE is not base salary, and hourly is not yearly.
+    assert decide_pay([sr(180000, 220000, pay_type="ote")], [sr(180000, 220000)]).disagreement
+    assert decide_pay([sr(55, 60)], [sr(55, 60, pay_type="hourly")]).disagreement
 
 
 def test_ats_pay_with_no_text_pay_is_not_a_disagreement() -> None:

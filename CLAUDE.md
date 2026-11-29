@@ -89,8 +89,16 @@ Fill these in as they're created in M0.
 - `make match PROFILE=N`: run matching for one profile and print the feed
 - `make cost`: LLM spend for the last 7 days from `llm_runs`
 - `make test`: run unit tests (against the separate `jobradar_test` database)
-- `make eval`: run the eval suite against the dev split
+- `make golden-sample`: draw the golden set once (manifest, snapshots, ATS auto labels); refuses to overwrite without `ARGS="--force"`
+- `make golden-snapshot`: rebuild the gitignored posting snapshots from the committed manifest (new machine)
+- `make label`: blind labeling tool (Streamlit): posting labels, relevance grades, judge labels
+- `make eval`: run the eval suite against the dev split (costs money on a cache miss; cached reruns are free)
 - `make eval-holdout`: run against the holdout (only before a release, and only when I ask)
+- `make eval-gate`: the CI gate: committed reports vs prompts, labels and thresholds (no API calls)
+- `make error-analysis`: group the latest dev run's failures into `evals/private/`
+- `make eval-match PROFILE=N`: NDCG@10 and precision@5 from relevance labels
+- `make judge`: LLM judge on "why it matches" notes (costs money)
+- `make judge-calibrate`: Cohen's kappa between the judge and my hand labels
 - `make lint`: lint and type-check both `pipeline/` and `web/`
 
 ## Decisions
