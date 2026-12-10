@@ -13,7 +13,8 @@ How to read the output: each row is prefilled minus blind with a 95% interval.
 - Clearly below 0: prefilled postings are harder, or the blind 20 are unusual.
 
 The groups hold different postings, so the difference is unpaired (bootstrap.py
-explains why that is wider than the paired comparison `make eval` uses).
+explains why that is wider than the paired comparison `make eval` uses). 0/1 metrics
+use Newcombe's score interval instead, which stays honest when a group is all correct.
 
     uv run python -m jobradar.evals.anchoring [--prompt-version N]
 """
@@ -23,7 +24,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
-from jobradar.evals.bootstrap import DEFAULT_N_BOOT, unpaired_diff_ci
+from jobradar.evals.bootstrap import DEFAULT_N_BOOT, newcombe_diff_ci, unpaired_diff_ci
 from jobradar.evals.io import read_labels
 from jobradar.evals.metrics import METRICS, Metric, Row, aggregate
 from jobradar.evals.report import read_report, report_path
@@ -69,9 +70,19 @@ def split_by_prefill(per_item: Mapping[str, Row], prefill: Mapping[str, str | No
     return Split(blind=blind, prefilled=prefilled, unlabeled=unlabeled)
 
 
+def _outcome(row: Row, name: str) -> float:
+    value = row.get(name)
+    if value is None:  # contributes() already dropped unscored rows
+        raise KeyError(name)
+    return value
+
+
 def _diff(metric: Metric, split: Split, *, n_boot: int, seed: int) -> MetricValue:
     a = [r for r in split.blind.values() if metric.contributes(r)]
     b = [r for r in split.prefilled.values() if metric.contributes(r)]
+    if metric.kind == "proportion":  # 0/1 per posting: the bootstrap collapses at 0/n, n/n
+        name = metric.components[0]
+        return newcombe_diff_ci([_outcome(r, name) for r in a], [_outcome(r, name) for r in b])
     return unpaired_diff_ci(a, b, metric.statistic, n_boot=n_boot, seed=seed)
 
 

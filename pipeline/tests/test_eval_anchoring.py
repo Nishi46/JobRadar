@@ -50,3 +50,13 @@ def test_render_shows_both_groups_and_the_difference() -> None:
     text = render(split, compare_groups(split), report_name="r.json")
     assert "seniority_accuracy" in text
     assert "blind n=1" in text and "prefilled n=1" in text
+
+
+def test_all_correct_group_does_not_produce_a_false_difference() -> None:
+    per_item = {f"b{i}": row(1) for i in range(18)}
+    per_item |= {f"p{i}": row(1 if i < 134 else 0) for i in range(140)}
+    prefill = {k: (None if k.startswith("b") else SOURCE) for k in per_item}
+    by_metric = {c.metric: c for c in compare_groups(split_by_prefill(per_item, prefill))}
+    diff = by_metric["seniority_accuracy"].diff
+    assert diff.ci_low is not None and diff.ci_high is not None
+    assert diff.ci_low < 0 < diff.ci_high

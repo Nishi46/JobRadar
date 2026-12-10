@@ -16,6 +16,14 @@ Every non-obvious technical choice: a library, a schema shape, a metric, a thres
 
 ---
 
+## D-045 · 2026-12-10 · Labeling rules 15–17: non-engineering Leads, "All Levels", early-career
+
+**Context:** Re-checking the 20 blind dev labels (D-042 follow-up) left three seniority cases the rules didn't settle: a "People Operations Lead" with 5+ years and no reports, a posting titled "All Levels" that describes Senior and Staff only as growth paths, and a "Research Fellow" for "early-career researchers".
+**Options considered:** Lead outside engineering: `staff_plus` (the Lead rule as written) or `senior` (from the years). All Levels: the lowest named level (`senior`), `mid`, or "no stated level". Early-career: `junior` or `unknown`.
+**Decision:** 15 → a non-managing Lead is `staff_plus` in any function. 16 → "All Levels" and growth-path levels are not a stated level; years decide, else `unknown`. 17 → "early-career" and early-career fellowships are `junior`. Added to LABELING.md (Seniority section and decisions table).
+**Why:** 15 matches how the prefilled labels already treat non-engineering Leads (three `staff_plus`), so the set stays consistent. 16: taking `senior` from a growth path would overstate the bar for an entry-level applicant, and nothing else names a level. 17: "early-career" is the same signal as "new grad".
+**Revisit if:** matching shows non-engineering Lead roles ranked as too senior for users, or "All Levels" postings become common enough that `unknown` hides a useful signal.
+
 ## D-044 · 2026-12-10 · Absolute eval targets block only once a baseline reaches them
 
 **Context:** The first full dev report (extract_posting v1) misses 7 of the DESIGN §6 targets (seniority 0.79, remote 0.86, required skills 0.72/0.60, salary 0.78/0.80, one invented salary). With every target blocking, committing the honest baseline turns CI red until some later prompt meets all seven, likely weeks.
@@ -39,6 +47,14 @@ Every non-obvious technical choice: a library, a schema shape, a metric, a thres
 **Decision:** A separate prompt, `prelabel` (Opus 5.5, `prompts/prelabel.vN.md`), drafts labels for unlabeled dev postings (`make prelabel`). The labeling tool offers a draft only after 20 dev labels were made blind; the holdout is always blind; "unsure" is never prefilled. Drafts pass the same validation as hand labels or are dropped. Each saved label records where its starting values came from in `PostingLabel.prefill` (`null` = blind). Drafts are gitignored and never scored.
 **Why:** Prefilling from the extractor would turn the eval into the model agreeing with itself on exactly the fields where labels matter most. A different model following my rules, including the D-033 rules v1 gets wrong, keeps those errors visible. The 20 blind labels and the `prefill` field make anchoring measurable instead of assumed away: v1's accuracy on blind and prefilled items can be compared. The holdout stays blind because it is the final check before a release.
 **Revisit if:** v1 scores clearly higher on prefilled than on blind dev items (interval of the difference excluding zero), which means drafts are pulling labels toward the model; I accept a draft field unchanged so often that checking looks skipped; or prelabel and v1 turn out to make the same mistakes (then compare with a model from another provider).
+**Follow-up (2026-12-10):**
+- **Where the drafts came from.** The 140 drafts came from Claude Code agents following `prompts/drafts/prelabel.v1.md`, not from `make prelabel`, so they have no `llm_runs` rows and can't be reproduced.
+- **What the first check showed.** The first anchoring check (`make anchoring`) found prefilled > blind on 9 metrics, but the blind labels themselves broke the rules: visa inferred instead of `unstated`, levels and office policy guessed, and template-like skills.
+- **The fixes.** Visa, seniority and remote on the 20 blind labels were corrected with a quoted sentence and a rule for each change (Claude, at my request). Skills on all 20 were relabeled by Claude at my request, with source paragraphs in the label notes.
+- **Track and locations.** Locations on the blind 20 were fixed to the written format rules. Track was also set by Claude at my request (9 changes), agreeing with v1 on 9 of 11 disagreements.
+- **What that means for the comparison.** The blind group's skills and track are therefore Claude-made and no longer an independent check. Visa, seniority, remote, years and locations remain a fair blind-vs-prefilled comparison, except 4 judgment calls Claude also made (seniority for atlas, fieldguide and goodfire; remote for togetherai). Skill and track metrics in the anchoring table no longer test anchoring.
+- **Same-family effect.** After the skills relabel, v1's required-skill precision on the blind 20 rose from 0.348 to 0.902, above the 0.794 on labels I reviewed (diff −0.108 [−0.184, −0.039]). A same-family labeler measurably inflates agreement with v1; track showed the same (−0.129 [−0.218, −0.040]).
+- **Conclusion (closed 2026-12-10).** The first gaps were mostly rule drift in the blind labels, not anchoring: visa went from 4/18 to 18/18 by applying the written rule alone. Whether drafts anchored the 140 prefilled labels is **unresolved**: seniority, remote, track and locations on the blind 20 were corrected only where v1 disagreed, which raises v1's blind score by construction, so the blind group is no longer a clean control. The clean test, if it's ever needed: re-label 20 random prefilled postings blind and compare with my prefilled labels on the same postings (paired). Practical consequence: never let a Claude model write gold labels unreviewed for a Claude extractor.
 
 ## D-041 · 2026-12-04 · snake_case on the wire, camelCase in TypeScript, converted only in the web API client
 

@@ -45,10 +45,11 @@ Include every track the work clearly covers, not tracks only mentioned in passin
 ### `seniority`: one of `junior`, `mid`, `senior`, `staff_plus`, `manager`, `unknown`
 Decide from the whole posting, not only the title.
 - Staff, Principal, Distinguished or equivalent → `staff_plus`.
-- `manager` only if the role manages people (direct reports, hiring and growing a team), including a player-coach with direct reports. A "Lead" without reports is `staff_plus`. "Tech Lead, 3 reports" → `manager`.
+- `manager` only if the role manages people (direct reports, hiring and growing a team), including a player-coach with direct reports. A "Lead" without reports is `staff_plus`, in any function ("People Operations Lead" too), even when the years alone would say `senior`. "Tech Lead, 3 reports" → `manager`.
 - "Member of Technical Staff" and "Founding Engineer" don't state a level by themselves.
 - A span of levels ("Senior/Staff") → the lowest one.
-- New grad → `junior`.
+- "All Levels", or levels described only as growth paths ("at the Senior level you may…"), is not a stated level: the years decide, else `unknown`.
+- New grad, "early-career", or a fellowship for early-career people → `junior`.
 - No level stated anywhere: the years asked for decide it: under 2 → `junior`, 2–4 → `mid`, 5–7 → `senior`, 8+ → `staff_plus`. "Founding Engineer, 5+ years" → `senior`. Neither a level nor years → `unknown`.
 
 ### `years_min`: an integer or null

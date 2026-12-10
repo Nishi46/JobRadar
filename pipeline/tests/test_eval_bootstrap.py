@@ -10,6 +10,7 @@ import pytest
 from jobradar.evals.bootstrap import (
     bootstrap_ci,
     clopper_pearson,
+    newcombe_diff_ci,
     paired_diff_ci,
     percentile,
     proportion_ci,
@@ -185,6 +186,33 @@ def test_unpaired_empty_group_is_undefined() -> None:
 def test_unpaired_is_deterministic_by_seed() -> None:
     a, b = [0.1, 0.5, 0.9, 0.3], [0.4, 0.8, 0.6]
     assert unpaired_diff_ci(a, b, mean, seed=3) == unpaired_diff_ci(a, b, mean, seed=3)
+
+
+def test_newcombe_matches_the_published_example() -> None:
+    # Newcombe (1998), method 10: 56/70 vs 48/80 -> difference 0.2, 95% CI [0.0524, 0.3339].
+    a = [1.0] * 48 + [0.0] * 32
+    b = [1.0] * 56 + [0.0] * 14
+    mv = newcombe_diff_ci(a, b)
+    assert mv.value == pytest.approx(0.2)
+    assert mv.ci_low == pytest.approx(0.0524, abs=1e-4)
+    assert mv.ci_high == pytest.approx(0.3339, abs=1e-4)
+    assert mv.n == 150
+
+
+def test_newcombe_stays_honest_when_a_group_is_all_correct() -> None:
+    # 18/18 vs 134/140: the bootstrap collapses the all-correct group to a point and
+    # claims "b lower"; the score interval knows 18/18 still allows a true rate near 0.82.
+    a = [1.0] * 18
+    b = [1.0] * 134 + [0.0] * 6
+    boot = unpaired_diff_ci(a, b, mean)
+    assert boot.ci_high is not None and boot.ci_high < 0
+    mv = newcombe_diff_ci(a, b)
+    assert mv.ci_low is not None and mv.ci_high is not None
+    assert mv.ci_low < 0 < mv.ci_high
+
+
+def test_newcombe_empty_group_is_undefined() -> None:
+    assert newcombe_diff_ci([], [1.0]).value is None
 
 
 # --- exact proportions -------------------------------------------------------------------

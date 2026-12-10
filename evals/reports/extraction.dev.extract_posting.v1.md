@@ -3,8 +3,8 @@
 - model: `claude-haiku-5-5`
 - items: 160
 - cost of the outputs scored: $0.1115
-- created: 2026-12-10 17:13 UTC
-- prompt sha256: `f89816818044`, manifest sha256: `4dc1013aa01a`, labels sha256: `942f6ffc1078`
+- created: 2026-12-10 17:43 UTC
+- prompt sha256: `f89816818044`, manifest sha256: `4dc1013aa01a`, labels sha256: `bfef84d61335`
 
 Thresholds are DESIGN.md §6 targets on the point value; `-` means the target is
 TBD and the metric is reported only. CIs are 95% bootstrap intervals over postings.
@@ -15,18 +15,18 @@ TBD and the metric is reported only. CIs are 95% bootstrap intervals over postin
 | ats_salary_range_recall | 0.132 | [0.053, 0.232] | 50 | - | - |
 | extraction_failed_rate | 0.000 | [0.000, 0.023] | 160 | - | - |
 | invented_salary_rate | 0.011 | [0.000, 0.058] | 93 | <= 0 | **FAIL** |
-| locations_f1 | 0.864 | [0.818, 0.906] | 159 | - | - |
-| preferred_skill_precision | 0.550 | [0.423, 0.667] | 62 | - | - |
-| preferred_skill_recall | 0.446 | [0.362, 0.528] | 70 | - | - |
-| remote_accuracy | 0.863 | [0.799, 0.912] | 160 | >= 0.95 | **FAIL** |
-| required_skill_precision | 0.716 | [0.655, 0.770] | 138 | >= 0.85 | **FAIL** |
-| required_skill_recall | 0.602 | [0.546, 0.653] | 148 | >= 0.75 | **FAIL** |
-| salary_range_precision | 0.779 | [0.680, 0.866] | 56 | >= 0.95 | **FAIL** |
-| salary_range_recall | 0.800 | [0.680, 0.904] | 56 | >= 0.95 | **FAIL** |
-| seniority_accuracy | 0.791 | [0.719, 0.852] | 158 | >= 0.85 | **FAIL** |
-| track_jaccard | 0.794 | [0.738, 0.849] | 160 | - | - |
-| unknown_rate_remote | 0.038 | [0.013, 0.087] | 130 | - | - |
-| unknown_rate_seniority | 0.220 | [0.149, 0.306] | 118 | - | - |
+| locations_f1 | 0.899 | [0.861, 0.936] | 159 | - | - |
+| preferred_skill_precision | 0.717 | [0.621, 0.802] | 62 | - | - |
+| preferred_skill_recall | 0.470 | [0.395, 0.543] | 83 | - | - |
+| remote_accuracy | 0.919 | [0.865, 0.956] | 160 | >= 0.95 | **FAIL** |
+| required_skill_precision | 0.813 | [0.779, 0.847] | 138 | >= 0.85 | **FAIL** |
+| required_skill_recall | 0.645 | [0.598, 0.688] | 148 | >= 0.75 | **FAIL** |
+| salary_range_precision | 0.805 | [0.709, 0.892] | 56 | >= 0.95 | **FAIL** |
+| salary_range_recall | 0.795 | [0.679, 0.895] | 56 | >= 0.95 | **FAIL** |
+| seniority_accuracy | 0.842 | [0.775, 0.895] | 158 | >= 0.85 | **FAIL** |
+| track_jaccard | 0.838 | [0.785, 0.884] | 160 | - | - |
+| unknown_rate_remote | 0.023 | [0.005, 0.067] | 128 | - | - |
+| unknown_rate_seniority | 0.200 | [0.131, 0.285] | 115 | - | - |
 | unknown_rate_track | 0.006 | [0.000, 0.035] | 156 | - | - |
-| visa_accuracy | 0.873 | [0.811, 0.921] | 158 | - | - |
-| years_min_accuracy | 0.968 | [0.926, 0.989] | 155 | - | - |
+| visa_accuracy | 0.962 | [0.919, 0.986] | 158 | - | - |
+| years_min_accuracy | 0.974 | [0.935, 0.993] | 155 | - | - |

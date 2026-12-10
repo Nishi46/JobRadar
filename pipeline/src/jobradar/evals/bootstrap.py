@@ -17,6 +17,9 @@ Three tools, each for the case where it is honest:
 - `unpaired_diff_ci`: "group B minus group A" when the groups are *different* postings
   (e.g. blind vs prefilled labels). Each group is resampled on its own, so nothing
   cancels; expect it to be much wider than a paired interval on the same amount of data.
+- `newcombe_diff_ci`: the same "B minus A" for 0/1 outcomes. Use it instead of the
+  bootstrap there: when one group is all 0 or all 1 the bootstrap collapses that group
+  to a point and the difference looks far more certain than it is.
 - `clopper_pearson` / `proportion_ci` / `rule_of_three_upper`: for a 0/1 outcome per
   posting (accuracy, "invented a salary", "extraction failed"). When nothing (or
   everything) is observed, every bootstrap resample is identical and the percentile
@@ -169,6 +172,33 @@ def unpaired_diff_ci[T](
             stats.append(d)
     low, high = _interval(stats, alpha)
     return MetricValue(value=value, ci_low=low, ci_high=high, n=n)
+
+
+_Z95 = 1.959963984540054
+
+
+def _wilson(successes: float, n: int, z: float) -> tuple[float, float]:
+    p = successes / n
+    denom = 1 + z * z / n
+    center = (p + z * z / (2 * n)) / denom
+    half = z / denom * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))
+    return center - half, center + half
+
+
+def newcombe_diff_ci(a: Sequence[float], b: Sequence[float]) -> MetricValue:
+    """95% interval for mean(b) - mean(a), both 0/1 outcomes, by Newcombe's hybrid
+    score method (Newcombe 1998, method 10): combine each group's Wilson interval.
+    Unlike the bootstrap it stays honest when a group is all 0 or all 1."""
+    n = len(a) + len(b)
+    if not a or not b:
+        return MetricValue(value=None, ci_low=None, ci_high=None, n=n)
+    pa, pb = sum(a) / len(a), sum(b) / len(b)
+    la, ua = _wilson(sum(a), len(a), _Z95)
+    lb, ub = _wilson(sum(b), len(b), _Z95)
+    d = pb - pa
+    low = d - math.sqrt((pb - lb) ** 2 + (ua - pa) ** 2)
+    high = d + math.sqrt((ub - pb) ** 2 + (pa - la) ** 2)
+    return MetricValue(value=d, ci_low=low, ci_high=high, n=n)
 
 
 # --- exact intervals for 0/1 outcomes ------------------------------------------------------

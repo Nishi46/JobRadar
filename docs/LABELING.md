@@ -68,9 +68,16 @@ posting, not only the title.
 - Staff, Principal, Distinguished or equivalent → `staff_plus`.
 - `manager` only if the role manages people (direct reports, hiring and growing a team).
   A "Lead" that doesn't manage people is `staff_plus`. "Tech Lead, 3 reports" → `manager`.
+  This holds outside engineering too: "People Operations Lead", "Deployment Lead" with no
+  reports → `staff_plus`, even when the years asked for alone would say `senior`.
+  *(decision 15)*
 - "Member of Technical Staff" and "Founding Engineer" don't state a level by themselves.
 - A span of levels ("Senior/Staff") → the lowest one (`senior`). *(decision 1)*
-- New grad → `junior`. Internships and co-ops are not in the golden set at all (the
+- "All Levels", or a posting that describes several levels without naming the lowest
+  (only "at the Senior level…", "at the Staff level…" as growth paths) → the years
+  decide; with no years, `unknown`. *(decision 16)*
+- New grad, and "early-career" or a fixed-term fellowship for early-career people →
+  `junior`. *(decision 17)* Internships and co-ops are not in the golden set at all (the
   sampler excludes them); if one slipped through, Skip it and note it. *(decision 2)*
 - No level stated anywhere: the experience asked for decides it. Under 2 years →
   `junior`, 2–4 → `mid`, 5–7 → `senior`, 8+ → `staff_plus`. Neither a level nor years →
@@ -243,6 +250,9 @@ version adopts the rule. That is expected, and a good first target for error ana
 | 12 | Alternative skills ("Python or C++") *(2026-12-10)* | Every named one with a code → preferred | **not covered** by v1 |
 | 13 | Years with a sub-requirement ("5+, including 2+ in RL") *(2026-12-10)* | The overall number | not covered by v1; "lowest" there means alternatives |
 | 14 | A bare "$" for a job outside the US *(2026-12-10)* | The local dollar (CAD, AUD, SGD…) | **differs**: v1 reads "$" as USD |
+| 15 | A non-managing "Lead" outside engineering ("People Operations Lead") *(2026-12-10)* | `staff_plus`, like an engineering Lead, even when the years say `senior` | not covered by v1 |
+| 16 | "All Levels", or levels given only as growth paths *(2026-12-10)* | Not a stated level: years decide, else `unknown` | not covered by v1 |
+| 17 | "Early-career" roles and fellowships *(2026-12-10)* | `junior`, like new grad | not covered by v1 |
 
 ## Where labels go
 
