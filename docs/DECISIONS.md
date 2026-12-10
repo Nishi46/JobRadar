@@ -16,6 +16,14 @@ Every non-obvious technical choice: a library, a schema shape, a metric, a thres
 
 ---
 
+## D-043 · 2026-12-10 · Labeling rules 7, 12–14: per-location pay rows, alternative skills, overall years, local "$"
+
+**Context:** Labeling the full dev split (and the pre-label drafts, D-042) hit four cases the rules got wrong or didn't cover. All 72 dev pay rows except one already named their location, blind labels included, which contradicted decision 7 as written. The agents handled "Python or C++" inconsistently (some required, some preferred), read "5+ years, 2+ in RL" as 5 against a literal "lowest number" rule, and kept USD for a North Vancouver range under "'$' is USD".
+**Options considered:** Decision 7: keep one empty-location row, or repeat the range per location (scores the same). Alternatives: all required (overstates: a C++ candidate looks like they miss PY), all preferred, or skip. Years: overall number or lowest number. Bare "$" abroad: always USD, the local dollar, or skip the range.
+**Decision:** 7 → repeat the range once per location it covers (empty location only when the posting lists none). 12 → every named alternative with a code goes in preferred. 13 → years_min is the overall number; "lowest" applies only to alternatives. 14 → a bare "$" is the dollar of the job's country. Written into LABELING.md and the prelabel draft; existing labels that break them are fixed in the labeling tool, not by script.
+**Why:** Rule 7 follows how I actually label, and the metric scores both forms the same. Alternatives aren't requirements of any one skill, and overstating requirements hurts matching more than understating. The overall years figure is the bar a candidate reads. A Canadian employer's "$" is CAD, so USD there is a wrong label, not a cautious one.
+**Revisit if:** error analysis shows many "unsure" marks on these fields, or matching quality suffers because skills listed as alternatives never count as required.
+
 ## D-042 · 2026-12-10 · Pre-label suggestions from a separate model, offered only after 20 blind dev labels
 
 **Context:** Labeling 160 dev postings blind is the bottleneck for M3: 5 were done after a week, and the gate (D-035), the v1 baseline and error analysis all wait on the full dev split. Starting each form from a model's draft is faster, but anything shown before the person decides can pull the gold label toward it (anchoring).

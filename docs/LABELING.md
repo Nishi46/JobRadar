@@ -82,6 +82,9 @@ The lowest number of years of experience asked for, as a whole number. Leave it 
 when none is stated.
 
 - "3+ years with an advanced degree, or 7+ years" → 3. "3–10+ years" → 3.
+- "Lowest" is about alternatives, not sub-requirements. "5+ years of experience,
+  including 2+ in RL" or "8+ years, 2+ managing" → the overall number (5, 8).
+  *(decision 13)*
 - Ignore years that aren't asked of the candidate (company age, team tenure, "our
   5-year-old platform").
 - "Several years" or "significant experience" → empty (not a number).
@@ -97,8 +100,9 @@ One row per range: `location`, `min`, `max`, `currency`, `pay_type`.
   180500, "$185,000" → 185000. A single figure ("$200,000") → `min` = `max` = 200000.
 - **Skip** one-sided figures ("up to $250K", "starting at $150K"). *(decision 5)*
 - Ignore equity, bonuses and benefits.
-- `currency`: ISO 4217 code. "$" is USD unless the posting says otherwise; "£" GBP,
-  "€" EUR. "CA$" or "CAD" → CAD.
+- `currency`: ISO 4217 code. "£" GBP, "€" EUR, "CA$" or "CAD" → CAD. A bare "$" is the
+  dollar of the job's country: USD for a US job, CAD for Canada, AUD for Australia, SGD
+  for Singapore, unless the posting names the currency. *(decision 14)*
 - `pay_type`: `annual_base` for a yearly salary, `ote` when stated as on-target earnings
   (base plus commission), `hourly` for an hourly rate ("$85/hr" → 85). **Skip** pay stated
   per month or per week.
@@ -106,10 +110,11 @@ One row per range: `location`, `min`, `max`, `currency`, `pay_type`.
   locations list. "SF: $200–250K; NYC: $190–240K" → two rows, "San Francisco, CA" and
   "New York, NY".
 - A range for a group of places, or not tied to any place ("$180–220K", "all US
-  locations: …"): **one row with an empty location**. The salary metric matches an
-  empty-location gold range against a predicted range for any location, so this scores the
-  same as repeating the range once per location (which is what the model does). *(open
-  question 7)*
+  locations: …"): **repeat it once per location it covers**, one row each, written
+  exactly as in your locations list. Only when the posting has no locations at all, use
+  one row with an empty location. This is how the model writes it too, and the salary
+  metric scores it the same as the old empty-location form. *(decision 7, changed
+  2026-12-10, D-043)*
 - Pay in the header line `[0]` or in an ATS pay box doesn't count. The tool doesn't show
   ATS pay; it is scored separately as an automatic label.
 
@@ -169,7 +174,10 @@ Codes from the taxonomy (`docs/SKILLS.md`). The tool shows each code with its de
   "ideally", "familiarity with … is helpful". A tech-stack list without a requirement
   ("our stack: TypeScript, Postgres, AWS") is also preferred.
 - **Required**: everything else the posting asks for.
-- Each code goes in one list at most. Asked for as both → required. (The tool blocks a
+- Each code goes in one list at most. Asked for as both (say, a responsibility and a
+  "bonus" line) → required.
+- **Alternatives** ("Python or C++", "Python, C++, or similar"): no single one is
+  required, so every named one with a code goes in **preferred**. *(decision 12)* (The tool blocks a
   code in both lists, which is almost always a misclick.)
 
 ### Notes
@@ -227,11 +235,14 @@ version adopts the rule. That is expected, and a good first target for error ana
 | 4 | Solutions Engineer (pre-sales) | `forward_deployed`; pure sales support with no deploy or integration work is `other` | same |
 | 5 | One-sided pay ("up to $250K") | Skipped: no range | same |
 | 6 | "Must be authorized to work in the US" alone | `no` (not `unstated`) | **differs**: v1 says `unstated` |
-| 7 | A range not tied to a place | One row with an empty location | same |
+| 7 | A range not tied to a place | Repeated once per location it covers (changed 2026-12-10 from "one empty-location row" to match how labels were actually made, D-043) | same |
 | 8 | Region names | SF Bay Area as a region → `SFO-BA`; cities stay cities; other regions as written | **differs**: v1 writes its own spelling, so these count as location misses |
 | 9 | Monthly or weekly pay | Skipped | same |
 | 10 | "Sponsorship considered case by case" | `yes` | same |
 | 11 | Player-coach engineering manager with direct reports | `manager` | same as the rule above; v1 may still pick `staff_plus` |
+| 12 | Alternative skills ("Python or C++") *(2026-12-10)* | Every named one with a code → preferred | **not covered** by v1 |
+| 13 | Years with a sub-requirement ("5+, including 2+ in RL") *(2026-12-10)* | The overall number | not covered by v1; "lowest" there means alternatives |
+| 14 | A bare "$" for a job outside the US *(2026-12-10)* | The local dollar (CAD, AUD, SGD…) | **differs**: v1 reads "$" as USD |
 
 ## Where labels go
 

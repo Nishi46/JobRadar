@@ -52,15 +52,15 @@ Decide from the whole posting, not only the title.
 - No level stated anywhere: the years asked for decide it: under 2 → `junior`, 2–4 → `mid`, 5–7 → `senior`, 8+ → `staff_plus`. "Founding Engineer, 5+ years" → `senior`. Neither a level nor years → `unknown`.
 
 ### `years_min`: an integer or null
-The lowest number of years of experience asked of the candidate. "3+ years with an advanced degree, or 7+ years" → 3. "3–10+ years" → 3. "Several years" or "significant experience" → null. Ignore years that aren't asked of the candidate (company age, team tenure, "our 5-year-old platform").
+The lowest number of years of experience asked of the candidate. "3+ years with an advanced degree, or 7+ years" → 3. "3–10+ years" → 3. A sub-requirement isn't an alternative: "5+ years, including 2+ in RL" → 5. "Several years" or "significant experience" → null. Ignore years that aren't asked of the candidate (company age, team tenure, "our 5-year-old platform").
 
 ### `salary_ranges`: a list, often empty
 Only two-sided pay stated with numbers in the description (paragraphs 1 onward). Pay in the header `[0]` doesn't count. If the description states no such pay, return `[]`. Never estimate.
 - `min`, `max`: whole numbers in the currency's units: "$$180K" → 180000, "$$180.5K" → 180500, "$$185,000" → 185000. A single figure → `min` = `max`.
 - Skip one-sided figures ("up to $$250K", "starting at $$150K"). Skip pay stated per month or per week. Ignore equity, bonuses and benefits.
-- `currency`: ISO 4217. "$$" is USD unless the posting says otherwise; "£" GBP; "€" EUR; "CA$$" or "CAD" → CAD.
+- `currency`: ISO 4217. "£" GBP; "€" EUR; "CA$$" or "CAD" → CAD. A bare "$$" is the dollar of the job's country: USD for a US job, CAD for Canada, AUD for Australia, SGD for Singapore, unless the posting names the currency.
 - `pay_type`: `annual_base` (yearly salary), `ote` (stated as on-target earnings), or `hourly` ("$$85/hr" → 85).
-- `location`: a range stated for one place goes to that place, written exactly as in your `locations`. "SF: $$200–250K; NYC: $$190–240K" → two rows. A range for a group of places or not tied to any place ("$$180–220K", "all US locations: …") → ONE row with `location` set to "" (an empty string). Don't repeat it per location.
+- `location`: a range stated for one place goes to that place, written exactly as in your `locations`. "SF: $$200–250K; NYC: $$190–240K" → two rows. A range for a group of places or not tied to any place ("$$180–220K", "all US locations: …") → repeat it once for each of your `locations` it covers. Only if you list no locations, use one row with `location` set to "" (an empty string).
 
 ### `locations`: a list
 The places the job can be done from, from the header and the description, each once:
@@ -87,6 +87,7 @@ The places the job can be done from, from the header and the description, each o
 - Preferred when the posting hedges: "nice to have", "bonus", "preferred", "a plus", "ideally", "familiarity with … is helpful". A tech-stack list without a requirement ("our stack: …") is also preferred.
 - Required: everything else the posting asks for.
 - Each code goes in one list at most. Asked for as both → required.
+- Alternatives ("Python or C++", "Python, C++, or similar"): no single one is required, so every named one with a code goes in `preferred_skills`.
 
 # Skill taxonomy (code — description)
 

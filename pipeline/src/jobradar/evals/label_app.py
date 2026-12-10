@@ -69,6 +69,16 @@ def postings_mode(labeler: str) -> None:
     order = ll.labeling_order(manifest.items, split)
     done = set(labels)
     nav = _nav(split)
+    # Jump straight to one posting (e.g. to fix a label after a rule change). Any key in
+    # this split works, labeled or not; Back returns to where you were.
+    goto = st.sidebar.text_input("Go to posting key", key=f"goto:{split}").strip()
+    if goto and st.sidebar.button("Go", key=f"go:{split}"):
+        if goto in order:
+            if nav["current"] and nav["current"] != goto:
+                nav["history"].append(nav["current"])
+            nav["current"] = goto
+        else:
+            st.sidebar.error(f"{goto!r} is not a {split} posting key")
     current = nav["current"]
     if current is None or current not in order:
         current = ll.next_key(order, done=done, skipped=nav["skipped"], after=None)
