@@ -19,6 +19,15 @@ changes as well (new version, `make eval`). The label never changes to match the
   the description paragraphs `[1]`, `[2]`, … It never shows the model's extraction, the
   ATS pay or the automatic labels, and it has no link to the live posting (an Ashby page
   shows its pay box). Don't look them up somewhere else while you label.
+- **Suggestions, only after 20 blind dev labels.** Once 20 dev postings were labeled
+  from a blank form, an unlabeled dev posting may open prefilled with a draft from
+  `make prelabel` (a separate prompt and model, never the extractor; D-042). A yellow
+  banner names its source. The draft is a starting point, not an answer: **check every
+  field against the posting** and fix what's wrong, exactly as if you had filled it in
+  yourself. Tick "unsure" yourself (it is never prefilled). A draft that is wrong but
+  looks plausible is the main risk, so read the posting first and the draft second. The
+  saved label records that it was prefilled, so blind and prefilled labels can be
+  compared later.
 - **Unsure is allowed.** Tick "unsure" next to a field when you can't decide after reading
   the posting carefully. That field is then left out of every metric for this posting.
   This is better than a coin flip that later counts as truth. A field marked unsure can be
@@ -26,8 +35,9 @@ changes as well (new version, `make eval`). The label never changes to match the
   found.
 - **One pass, no rereading the model.** If you go Back to fix a label, fix it because you
   reread the *posting*, never because you saw a metric.
-- **Holdout.** You can label holdout items (pick the split in the sidebar). After
-  labeling, never look at holdout results while you change prompts.
+- **Holdout.** You can label holdout items (pick the split in the sidebar). The holdout
+  is always blind: no suggestions, at any count. After labeling, never look at holdout
+  results while you change prompts.
 
 ## Fields
 
@@ -231,6 +241,7 @@ version adopts the rule. That is expected, and a good first target for error ana
 | Posting labels, holdout | `evals/data/holdout/labels.jsonl` | yes |
 | Relevance labels | `evals/private/relevance.jsonl` | no (personal data) |
 | Judge labels | `evals/private/judge_labels.jsonl` | no (notes mention the profile) |
+| Pre-label suggestions | `evals/private/suggestions.jsonl` | no (derived from posting text; never gold) |
 
 A posting label pins the posting's `content_hash`. If the posting text changes after
 sampling, the tool refuses to save a label for it (the runner would refuse a stale label

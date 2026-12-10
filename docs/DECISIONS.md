@@ -16,6 +16,14 @@ Every non-obvious technical choice: a library, a schema shape, a metric, a thres
 
 ---
 
+## D-042 · 2026-12-10 · Pre-label suggestions from a separate model, offered only after 20 blind dev labels
+
+**Context:** Labeling 160 dev postings blind is the bottleneck for M3: 5 were done after a week, and the gate (D-035), the v1 baseline and error analysis all wait on the full dev split. Starting each form from a model's draft is faster, but anything shown before the person decides can pull the gold label toward it (anchoring).
+**Options considered:** Blind only (unbiased, but slow enough that the split may never get finished); prefill from the extractor's own output, `extract_posting` v1 on Haiku (free with the eval cache, but anchors gold on the model under test, so every missed error counts as a hit and inflates v1's score); prefill from a separate prompt and model that follow LABELING.md (costs about one Opus call per posting, and its errors overlap less with v1's).
+**Decision:** A separate prompt, `prelabel` (Opus 5.5, `prompts/prelabel.vN.md`), drafts labels for unlabeled dev postings (`make prelabel`). The labeling tool offers a draft only after 20 dev labels were made blind; the holdout is always blind; "unsure" is never prefilled. Drafts pass the same validation as hand labels or are dropped. Each saved label records where its starting values came from in `PostingLabel.prefill` (`null` = blind). Drafts are gitignored and never scored.
+**Why:** Prefilling from the extractor would turn the eval into the model agreeing with itself on exactly the fields where labels matter most. A different model following my rules, including the D-033 rules v1 gets wrong, keeps those errors visible. The 20 blind labels and the `prefill` field make anchoring measurable instead of assumed away: v1's accuracy on blind and prefilled items can be compared. The holdout stays blind because it is the final check before a release.
+**Revisit if:** v1 scores clearly higher on prefilled than on blind dev items (interval of the difference excluding zero), which means drafts are pulling labels toward the model; I accept a draft field unchanged so often that checking looks skipped; or prelabel and v1 turn out to make the same mistakes (then compare with a model from another provider).
+
 ## D-041 · 2026-12-04 · snake_case on the wire, camelCase in TypeScript, converted only in the web API client
 
 **Context:** FastAPI/Pydantic emits snake_case JSON; TypeScript convention is camelCase.
