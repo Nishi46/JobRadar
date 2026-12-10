@@ -89,7 +89,7 @@ def test_every_spec_metric_has_exactly_one_direction() -> None:
 
 def test_the_committed_thresholds_file_parses_and_names_known_metrics() -> None:
     th = load_thresholds(paths.THRESHOLDS)
-    assert th.baseline_ref() == ("extract_posting", 1)
+    assert th.baseline_ref() == ("extract_posting", 4)  # D-046
     named = set(th.extraction.min) | set(th.extraction.max) | set(th.regression.min_drop)
     assert named <= SPEC_METRICS
     # The DESIGN §6 targets, so an accidental edit of the file shows up here too.

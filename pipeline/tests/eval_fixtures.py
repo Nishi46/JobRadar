@@ -1,11 +1,13 @@
 """A throwaway eval tree for the runner, gate and error-analysis tests.
 
 `eval_tree` points every `jobradar.evals.paths` constant at a tmp directory and copies the
-real extraction prompt there, so tests can edit the prompt, labels or manifest without
-touching the repo. The golden set is ONE synthetic posting (extract_fakes.PARAGRAPHS),
-labeled with exactly what `good_facts()` extracts, so a perfect answer scores 1.0.
+real v1 extraction prompt and thresholds (baseline pinned to v1) there, so tests can edit
+the prompt, labels or manifest without touching the repo. The golden set is ONE synthetic
+posting (extract_fakes.PARAGRAPHS), labeled with exactly what `good_facts()` extracts, so a
+perfect answer scores 1.0.
 """
 
+import re
 import shutil
 from datetime import UTC, datetime
 from pathlib import Path
@@ -42,7 +44,12 @@ def eval_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (tmp_path / "prompts").mkdir()
     shutil.copy(REAL_PROMPTS / "extract_posting.v1.md", tmp_path / "prompts")
     evals.mkdir()
-    shutil.copy(REAL_THRESHOLDS, evals / "thresholds.toml")
+    # The tmp tree only has the v1 prompt, so pin the baseline to v1; the targets and
+    # regression drops stay the real ones, so the gate tests exercise the committed rules.
+    real = REAL_THRESHOLDS.read_text()
+    pinned, n = re.subn(r'(?m)^baseline = ".*"$', 'baseline = "extract_posting.v1"', real)
+    assert n == 1, "thresholds.toml must have exactly one top-level baseline line"
+    (evals / "thresholds.toml").write_text(pinned)
     return tmp_path
 
 
