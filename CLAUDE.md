@@ -97,6 +97,7 @@ Fill these in as they're created in M0.
 - `make eval`: run the eval suite against the dev split (costs money on a cache miss; cached reruns are free)
 - `make eval-holdout`: run against the holdout (only before a release, and only when I ask)
 - `make eval-gate`: the CI gate: committed reports vs prompts, labels and thresholds (no API calls)
+- `make anchoring`: v1 metrics on the blind vs prefilled dev labels, prefilled − blind with a 95% CI (D-042; no API calls)
 - `make error-analysis`: group the latest dev run's failures into `evals/private/`
 - `make eval-match PROFILE=N`: NDCG@10 and precision@5 from relevance labels
 - `make judge`: LLM judge on "why it matches" notes (costs money)

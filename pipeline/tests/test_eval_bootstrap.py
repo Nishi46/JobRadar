@@ -14,6 +14,7 @@ from jobradar.evals.bootstrap import (
     percentile,
     proportion_ci,
     rule_of_three_upper,
+    unpaired_diff_ci,
 )
 from jobradar.evals.schema import MetricValue
 
@@ -149,6 +150,41 @@ def test_paired_is_deterministic_and_order_independent() -> None:
     cand = {"d": 0.8, "c": 0.6, "b": 0.7, "a": 0.4}
     reordered = dict(reversed(list(base.items())))
     assert paired_diff_ci(base, cand, mean, seed=5) == paired_diff_ci(reordered, cand, mean, seed=5)
+
+
+# --- unpaired difference -----------------------------------------------------------------
+
+
+def test_unpaired_constant_groups_give_an_exact_difference() -> None:
+    mv = unpaired_diff_ci([0.0] * 5, [1.0] * 8, mean, n_boot=200)
+    assert (mv.value, mv.ci_low, mv.ci_high, mv.n) == (1.0, 1.0, 1.0, 13)
+
+
+def test_unpaired_difference_is_b_minus_a() -> None:
+    mv = unpaired_diff_ci([0.8, 0.8], [0.2, 0.2], mean, n_boot=50)
+    assert mv.value == pytest.approx(-0.6)
+
+
+def test_unpaired_is_wider_than_paired_on_the_same_shift() -> None:
+    # The same data as the paired uniform-shift test: paired gives exactly [0.1, 0.1],
+    # unpaired cannot cancel the item-to-item variation, so its interval spans zero.
+    a = [i / 10 for i in range(10)]
+    b = [v + 0.1 for v in a]
+    mv = unpaired_diff_ci(a, b, mean, n_boot=500)
+    assert mv.value == pytest.approx(0.1)
+    assert mv.ci_low is not None and mv.ci_high is not None
+    assert mv.ci_low < 0 < mv.ci_high
+
+
+def test_unpaired_empty_group_is_undefined() -> None:
+    assert unpaired_diff_ci([], [1.0], mean) == MetricValue(
+        value=None, ci_low=None, ci_high=None, n=1
+    )
+
+
+def test_unpaired_is_deterministic_by_seed() -> None:
+    a, b = [0.1, 0.5, 0.9, 0.3], [0.4, 0.8, 0.6]
+    assert unpaired_diff_ci(a, b, mean, seed=3) == unpaired_diff_ci(a, b, mean, seed=3)
 
 
 # --- exact proportions -------------------------------------------------------------------

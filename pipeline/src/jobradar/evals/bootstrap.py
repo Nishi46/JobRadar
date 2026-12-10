@@ -14,6 +14,9 @@ Three tools, each for the case where it is honest:
   scored. Each resample draws the same postings for both runs, so the posting-to-posting
   variation (some postings are just hard) cancels out and only the effect of the change
   remains. That is why it is much tighter than comparing two separate intervals.
+- `unpaired_diff_ci`: "group B minus group A" when the groups are *different* postings
+  (e.g. blind vs prefilled labels). Each group is resampled on its own, so nothing
+  cancels; expect it to be much wider than a paired interval on the same amount of data.
 - `clopper_pearson` / `proportion_ci` / `rule_of_three_upper`: for a 0/1 outcome per
   posting (accuracy, "invented a salary", "extraction failed"). When nothing (or
   everything) is observed, every bootstrap resample is identical and the percentile
@@ -127,6 +130,41 @@ def paired_diff_ci[T](
     indices = range(n)
     for _ in range(n_boot):
         d = diff(rng.choices(indices, k=n))  # same postings for both runs: the pairing
+        if d is not None:
+            stats.append(d)
+    low, high = _interval(stats, alpha)
+    return MetricValue(value=value, ci_low=low, ci_high=high, n=n)
+
+
+def unpaired_diff_ci[T](
+    a: Sequence[T],
+    b: Sequence[T],
+    statistic: Callable[[Sequence[T]], float | None],
+    *,
+    n_boot: int = DEFAULT_N_BOOT,
+    seed: int = 0,
+    alpha: float = DEFAULT_ALPHA,
+) -> MetricValue:
+    """Interval for statistic(b) - statistic(a), resampling each group independently.
+
+    Use only when a and b hold different items; for two runs over the same items,
+    `paired_diff_ci` is the honest (and much tighter) choice. `n` = len(a) + len(b).
+    """
+    _check_args(n_boot, alpha)
+    n = len(a) + len(b)
+
+    def diff(xs: Sequence[T], ys: Sequence[T]) -> float | None:
+        sa = statistic(xs) if xs else None
+        sb = statistic(ys) if ys else None
+        return None if sa is None or sb is None else sb - sa
+
+    value = diff(a, b)
+    if value is None:
+        return MetricValue(value=None, ci_low=None, ci_high=None, n=n)
+    rng = random.Random(seed)
+    stats: list[float] = []
+    for _ in range(n_boot):
+        d = diff(rng.choices(a, k=len(a)), rng.choices(b, k=len(b)))
         if d is not None:
             stats.append(d)
     low, high = _interval(stats, alpha)

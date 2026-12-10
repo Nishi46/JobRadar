@@ -6,7 +6,7 @@ export
 COMPOSE := docker compose -f infra/docker-compose.yml
 
 .PHONY: dev down seed poll work ingest extract match profile cost test test-db test-web lint lint-pipeline lint-web eval eval-holdout \
-	golden-sample golden-snapshot label prelabel eval-gate error-analysis eval-match judge judge-calibrate \
+	golden-sample golden-snapshot label prelabel eval-gate anchoring error-analysis eval-match judge judge-calibrate \
 	api
 
 # Start Postgres, wait for its healthcheck, then apply migrations.
@@ -139,6 +139,9 @@ eval-gate:
 	cd pipeline && uv run python -m jobradar.evals.gate
 
 # Group the latest dev run's failures for reading (writes to gitignored evals/private/).
+anchoring:
+	cd pipeline && uv run python -m jobradar.evals.anchoring $(ARGS)
+
 error-analysis:
 	cd pipeline && uv run python -m jobradar.evals.error_analysis $(ARGS)
 
