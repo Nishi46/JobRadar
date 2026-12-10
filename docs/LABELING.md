@@ -110,6 +110,8 @@ One row per range: `location`, `min`, `max`, `currency`, `pay_type`.
 - `currency`: ISO 4217 code. "£" GBP, "€" EUR, "CA$" or "CAD" → CAD. A bare "$" is the
   dollar of the job's country: USD for a US job, CAD for Canada, AUD for Australia, SGD
   for Singapore, unless the posting names the currency. *(decision 14)*
+- No currency at all (no symbol, no code: "172K-220K base") → **skip** the range: any
+  currency would be a guess. *(decision 18)*
 - `pay_type`: `annual_base` for a yearly salary, `ote` when stated as on-target earnings
   (base plus commission), `hourly` for an hourly rate ("$85/hr" → 85). **Skip** pay stated
   per month or per week.
@@ -253,6 +255,7 @@ version adopts the rule. That is expected, and a good first target for error ana
 | 15 | A non-managing "Lead" outside engineering ("People Operations Lead") *(2026-12-10)* | `staff_plus`, like an engineering Lead, even when the years say `senior` | not covered by v1 |
 | 16 | "All Levels", or levels given only as growth paths *(2026-12-10)* | Not a stated level: years decide, else `unknown` | not covered by v1 |
 | 17 | "Early-career" roles and fellowships *(2026-12-10)* | `junior`, like new grad | not covered by v1 |
+| 18 | Pay with no currency symbol or code ("172K-220K base") *(2026-12-10)* | Skipped: no range | **differs**: v1–v4 assign a currency (USD) |
 
 ## Where labels go
 

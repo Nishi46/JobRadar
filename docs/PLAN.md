@@ -160,7 +160,7 @@ Make quality a number that can block a release. This is the milestone interviewe
 
 - [x] Eval report with bootstrap confidence intervals, so you can tell noise from a real improvement (`make eval`; Clopper–Pearson for 0/1 metrics, paired bootstrap for comparisons, D-027)
 - [x] GitHub Action that runs the suite whenever prompts or model config change, and fails on a regression past thresholds you set. The `eval-gate` CI job checks committed, stamped reports with no API calls (D-023, D-028); it stays inactive until every dev item is labeled (D-035). `default_min_drop = 0.02` confirmed 2026-11-29 (D-028)
-- [ ] Error-analysis notebook: read 30 failures, group them by type, fix the biggest group, re-run (code built 2026-11-29; needs labels): `make error-analysis` writes the grouped failures to `evals/private/`
+- [x] Error-analysis notebook: read 30 failures, group them by type, fix the biggest group, re-run. Done 2026-12-10: v1's 405 wrong fields coded into 9 cause types (`evals/private/error_analysis_notes.extract_posting.v1.md`); fixed in prompts v2–v4; v4 is clearly better than v1 on 9 metrics with none worse (D-046)
 
 **What you're learning**
 

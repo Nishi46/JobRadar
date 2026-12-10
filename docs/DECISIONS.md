@@ -16,6 +16,27 @@ Every non-obvious technical choice: a library, a schema shape, a metric, a thres
 
 ---
 
+## D-046 · 2026-12-10 · extract_posting v4 becomes the gate baseline; per-metric regression drops from measured run-to-run noise
+
+**Context:** Error analysis of v1 on the 160 dev labels (`evals/private/error_analysis_notes.extract_posting.v1.md`) found 9 cause types. The biggest were skipped soft-skill codes (OWN, COMMS, PRODUCT, LEAD, DOMAIN), seniority left `unknown` although `years_min` was found, two kinds of track errors, and location formatting. Three prompt revisions followed:
+- **v2:** all fixes plus LABELING decisions 6, 8 and 12–17. The gate failed: the new "Remote anywhere → remote" rule misread Ashby's `remote: yes` flag on hybrid roles (ats_remote_accuracy −0.116).
+- **v3:** fixed that flag. The gate failed again: PRODUCT (precision 0.51) and LEAD (0.55) were over-tagged.
+- **v4:** narrowed PRODUCT to judging what to build and LEAD to leading engineers, and required evidence to be the asking sentence.
+
+v4 vs v1 (paired, n=160), with every interval above 0: required-skill recall +0.138, seniority +0.076, salary recall +0.115, salary precision +0.071, preferred recall +0.158, locations +0.049, visa +0.032. No metric is clearly worse. Three uncached reruns of v4 showed the model's run-to-run noise: track_jaccard varied 0.835–0.872 and preferred_skill_precision 0.638–0.716, and comparing reruns of the *same* prompt produced paired intervals entirely below 0 that tripped the flat 0.02 rule.
+**Options considered:**
+- Keep v1 as the baseline and the flat 0.02 rule (reruns can fail the gate).
+- Average several runs per prompt version (2–3× the cost of every eval).
+- Make v4 the baseline and set per-metric minimum drops from the measured rerun differences.
+**Decision:** v4 is the baseline (its committed report is the first of the three runs). min_drop is 0.05 for track_jaccard, remote and salary precision and recall, and 0.10 for preferred_skill_precision; the rest stay at 0.02. Targets v4 reaches (remote ≥ 0.95, required-skill recall ≥ 0.75, seniority ≥ 0.85) now block. Approved by me in conversation, 2026-12-10.
+**Why:** The paired bootstrap resamples postings but treats the model's answers as fixed, so its interval leaves out the model's own variation. A gate that fails a rerun of an unchanged prompt would train me to ignore it. Each override is about the largest difference a plain rerun produced. v4's gains are several times that noise, so they are real.
+**Caveats:**
+- **Possible overfitting to dev.** v2–v4 were tuned on the same 160 dev postings, so some of the gain may not carry over; `make eval-holdout` before a release is the check.
+- **Pay with no currency (LABELING decision 18):** v1–v4 still assign USD to it, which is the 1 "invented pay".
+- **Version-5 rows in `llm_runs`.** The deliberate-bad-prompt demo (branch `demo/bad-prompt-gate`, never merged) also uses version 5, so `llm_runs` has demo rows for v5. The eval cache is keyed by prompt hash, so the next real v5 doesn't collide.
+- **The v4 cache holds the third run.** `make eval` for v4 from cache would rewrite the committed report with run-3 numbers; don't commit that rewrite.
+**Revisit if:** a deliberate bad change slips through these drops, or more runs show a wider spread (then average runs instead).
+
 ## D-045 · 2026-12-10 · Labeling rules 15–17: non-engineering Leads, "All Levels", early-career
 
 **Context:** Re-checking the 20 blind dev labels (D-042 follow-up) left three seniority cases the rules didn't settle: a "People Operations Lead" with 5+ years and no reports, a posting titled "All Levels" that describes Senior and Staff only as growth paths, and a "Research Fellow" for "early-career researchers".

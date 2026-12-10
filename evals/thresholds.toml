@@ -13,7 +13,9 @@
 
 [extraction]
 # The report every new prompt version is compared with (paired, on the same split).
-baseline = "extract_posting.v1"
+# v4 since 2026-12-10 (D-046): clearly better than v1 on 9 metrics, none worse. Its
+# committed report is the first of three runs; all three clear the targets that now block.
+baseline = "extract_posting.v4"
 
 [extraction.min]
 # DESIGN §6: "Seniority accuracy >= 85%" (often implied rather than stated, so harder).
@@ -45,5 +47,14 @@ invented_salary_rate = 0.0
 default_min_drop = 0.02
 
 [regression.min_drop]
-# Per-metric overrides of default_min_drop go here, e.g. `seniority_accuracy = 0.03`.
-# None yet: there is no measured run to tune them against.
+# Per-metric overrides of default_min_drop, set 2026-12-10 from three runs of the same
+# prompt (v4) (D-046). The paired interval resamples postings but treats the model's
+# answers as fixed, so it ignores the model's own run-to-run variation: rerunning v4
+# unchanged gave "clear" drops of 0.036 on track_jaccard and 0.078 on
+# preferred_skill_precision. Each override is about the largest rerun-to-rerun
+# difference seen, so only a drop bigger than a plain rerun fails the gate.
+track_jaccard = 0.05
+preferred_skill_precision = 0.10
+remote_accuracy = 0.05
+salary_range_precision = 0.05
+salary_range_recall = 0.05
