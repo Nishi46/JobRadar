@@ -16,6 +16,14 @@ Every non-obvious technical choice: a library, a schema shape, a metric, a thres
 
 ---
 
+## D-044 · 2026-12-10 · Absolute eval targets block only once a baseline reaches them
+
+**Context:** The first full dev report (extract_posting v1) misses 7 of the DESIGN §6 targets (seniority 0.79, remote 0.86, required skills 0.72/0.60, salary 0.78/0.80, one invented salary). With every target blocking, committing the honest baseline turns CI red until some later prompt meets all seven, likely weeks.
+**Options considered:** Commit and accept red CI (honest, but a long-red CI gets ignored, the D-035 problem again); regressions block and targets block only once reached; lower the thresholds to v1's values (quietly redefines "good" as "what we have").
+**Decision:** The regression rule always blocks. An absolute target blocks only when the baseline's report (thresholds.toml `baseline`) meets it; otherwise the gate prints "not reached yet" and passes. Promoting a version that meets a target as the new baseline makes that target a floor for every later version. Thresholds themselves are unchanged.
+**Why:** TODO (write this yourself: why "don't get worse" should block now, and why a reached target should become a floor).
+**Revisit if:** a target stays unreached for many versions (then the target or the approach needs rethinking, not the gate), or a new baseline is promoted that drops below a target the old one met (the regression rule catches clear drops, but not slow ones across several promotions).
+
 ## D-043 · 2026-12-10 · Labeling rules 7, 12–14: per-location pay rows, alternative skills, overall years, local "$"
 
 **Context:** Labeling the full dev split (and the pre-label drafts, D-042) hit four cases the rules got wrong or didn't cover. All 72 dev pay rows except one already named their location, blind labels included, which contradicted decision 7 as written. The agents handled "Python or C++" inconsistently (some required, some preferred), read "5+ years, 2+ in RL" as 5 against a literal "lowest number" rule, and kept USD for a North Vancouver range under "'$' is USD".

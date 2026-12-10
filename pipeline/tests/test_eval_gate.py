@@ -182,12 +182,41 @@ def test_a_limited_report_does_not_count() -> None:
     assert any("scores 1 items but there are 2 dev labels" in f for f in failures)
 
 
-def test_a_metric_below_its_threshold_fails() -> None:
+def test_a_target_the_baseline_never_reached_is_shown_but_does_not_block() -> None:
+    # v1 is the baseline and misses the seniority target (D-044): reported, not a failure.
     evaluate(answers(golden(), wrong_seniority))
+
+    result = gate.run_gate()
+
+    assert result.failures == []
+    assert any(
+        line.startswith("seniority_accuracy = 0.000, target >= 0.85 not reached yet")
+        for line in result.lines
+    )
+
+
+def test_a_target_the_baseline_reached_blocks_later_versions() -> None:
+    ks = golden(3)
+    evaluate(answers(ks), version=1)  # v1 meets the seniority target
+    add_version_2()
+    evaluate(answers(ks, wrong_seniority), version=2)
 
     failures = gate.run_gate().failures
 
-    assert failures == ["seniority_accuracy = 0.000, needs >= 0.85: FAIL"]
+    assert "seniority_accuracy = 0.000, needs >= 0.85: FAIL" in failures
+
+
+def test_a_new_version_still_below_an_unreached_target_passes() -> None:
+    # Neither version reaches the target and v2 is no worse: nothing to block on.
+    ks = golden(3)
+    evaluate(answers(ks, wrong_seniority), version=1)
+    add_version_2()
+    evaluate(answers(ks, wrong_seniority), version=2)
+
+    result = gate.run_gate()
+
+    assert result.failures == []
+    assert any("not reached yet" in line for line in result.lines)
 
 
 def test_a_new_version_needs_a_fresh_baseline_report() -> None:

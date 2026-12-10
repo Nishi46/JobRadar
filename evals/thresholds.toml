@@ -5,7 +5,8 @@
 # conversation), and note the change in docs/DECISIONS.md.
 #
 # A metric meets its target when its POINT value does; the 95% interval is reported next
-# to it. Metrics DESIGN marks "Target TBD" (track_jaccard, the unknown_rate_* metrics) and
+# to it. A target blocks the gate only once it has been reached, i.e. once the
+# baseline's report meets it (D-044); until then a miss is printed as "not reached yet". Metrics DESIGN marks "Target TBD" (track_jaccard, the unknown_rate_* metrics) and
 # the ones it does not mention (years_min, visa, locations, preferred skills, the ATS
 # auto-label metrics, extraction_failed_rate) have no absolute threshold: they are
 # reported, and still covered by the regression rule below.

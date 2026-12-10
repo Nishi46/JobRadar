@@ -20,10 +20,15 @@ Steps:
    prompt's frontmatter, the manifest's and the dev labels' sha256, and it must cover
    every dev label. This is the step that catches "edited a prompt without bumping its
    version" and "changed the prompt or the labels without re-running make eval".
-4. Every absolute threshold in `thresholds.toml` holds.
-5. Unless this prompt IS the baseline, the baseline's dev report must be just as fresh
+4. Unless this prompt IS the baseline, the baseline's dev report must be just as fresh
    (same manifest and labels: re-running it is free, its outputs are cached), and no
    metric may show a clear regression against it (see report.py for the rule).
+5. Absolute targets in `thresholds.toml` (DESIGN §6) block only once they are reached:
+   a target blocks when the baseline's report meets it (D-044). A target no baseline has
+   met yet is printed as "not reached yet" and doesn't fail the gate. Otherwise a
+   baseline below its targets keeps CI red for weeks, which teaches people to ignore it.
+   Promoting a version that meets a target as the new baseline turns that target into a
+   floor for every later version.
 
 Exit 1 with one line per problem on failure. The holdout is never read here.
 """
@@ -35,6 +40,7 @@ from pathlib import Path
 
 from jobradar.evals import io, paths
 from jobradar.evals.report import (
+    Thresholds,
     check_regressions,
     check_thresholds,
     format_comparison,
@@ -138,16 +144,21 @@ def run_gate() -> GateResult:
         return result  # thresholds on a stale report would mean nothing
 
     th = load_thresholds()
-    for check in check_thresholds(report.metrics, th):
-        (result.lines if check.passed else result.failures).append(check.message)
-
     base_name, base_version = th.baseline_ref()
-    if (base_name, base_version) == (prompt.name, prompt.version):
+    is_baseline = (base_name, base_version) == (prompt.name, prompt.version)
+    if is_baseline:
+        base = report
+    else:
+        base_prompt = load_prompt(base_name, base_version, prompts_dir=paths.PROMPTS)
+        fresh = _fresh_report(base_prompt, len(labels), result)
+        if fresh is None:
+            return result
+        base = fresh
+
+    _check_targets(report, base, th, result)
+
+    if is_baseline:
         result.lines.append(f"{prompt.name} v{prompt.version} is the baseline: no regressions")
-        return result
-    base_prompt = load_prompt(base_name, base_version, prompts_dir=paths.PROMPTS)
-    base = _fresh_report(base_prompt, len(labels), result)
-    if base is None:
         return result
 
     # Imported here: metrics pulls in the bootstrap, which nothing above needs.
@@ -157,6 +168,26 @@ def run_gate() -> GateResult:
     result.lines.append(format_comparison(base, report, checks))
     result.failures.extend(c.message for c in checks if c.failed)
     return result
+
+
+def _check_targets(
+    report: EvalReport, base: EvalReport, th: Thresholds, result: GateResult
+) -> None:
+    """Absolute targets: a miss fails the gate only if the baseline meets that target."""
+    reached = {c.metric for c in check_thresholds(base.metrics, th) if c.passed}
+    base_ref = f"{base.prompt_name} v{base.prompt_version}"
+    for check in check_thresholds(report.metrics, th):
+        if check.passed:
+            result.lines.append(check.message)
+        elif check.metric in reached:
+            result.failures.append(check.message)
+        else:
+            value = "missing" if check.value is None else f"{check.value:.3f}"
+            sign = ">=" if check.bound == "min" else "<="
+            result.lines.append(
+                f"{check.metric} = {value}, target {sign} {check.threshold:g} not reached yet "
+                f"(baseline {base_ref} doesn't meet it either); blocks once a baseline does"
+            )
 
 
 def main() -> int:
