@@ -16,6 +16,14 @@ Every non-obvious technical choice: a library, a schema shape, a metric, a thres
 
 ---
 
+## D-047 · 2026-12-10 · extract_posting v5: skip pay with no currency (LABELING decision 18)
+
+**Context:** v4 turned the Black Forest Labs pay line "Compensation : 172K-220K base + equity" (job in Freiburg/Zurich, no symbol or code) into two USD ranges, the only invented salary on dev (invented_salary_rate 0.011, target 0).
+**Options considered:** Skip the range; infer the currency from the job's country (EUR or CHF here, and the posting lists two countries); keep USD.
+**Decision:** v5 = v4 plus one rule: with no currency symbol and no code, skip that range; if none are left, `ranges: []`. Same model and effort. Baseline stays v4.
+**Result (dev, n=160, paired vs v4):** invented_salary_rate 0.011 → 0.000, −0.011 [−0.034, 0.000]; no metric changed clearly (salary precision +0.022 [−0.030, 0.080], recall +0.000 [−0.040, 0.034]; every other interval spans 0 and is within the v4 rerun noise). Black Forest Labs now has no ranges, matching its label. The gate passes; $0.1428.
+**Caveats:** the rule's example is the dev posting itself, so dev can't tell us whether it generalises; only one dev posting exercises it. The invented-salary target is met on this run but not shown to be met reliably (the interval reaches 0 from one posting).
+
 ## D-046 · 2026-12-10 · extract_posting v4 becomes the gate baseline; per-metric regression drops from measured run-to-run noise
 
 **Context:** Error analysis of v1 on the 160 dev labels (`evals/private/error_analysis_notes.extract_posting.v1.md`) found 9 cause types. The biggest were skipped soft-skill codes (OWN, COMMS, PRODUCT, LEAD, DOMAIN), seniority left `unknown` although `years_min` was found, two kinds of track errors, and location formatting. Three prompt revisions followed:
