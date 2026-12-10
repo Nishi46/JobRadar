@@ -81,7 +81,8 @@ If a task isn't in this table, ask me which mode to use.
 
 Fill these in as they're created in M0.
 
-- `make dev`: start Postgres and apply migrations (the API joins in M4)
+- `make dev`: start Postgres and apply migrations
+- `make api`: run the FastAPI app locally on 127.0.0.1:8000 with the dev auth stub (D-039)
 - `make seed`: load `pipeline/seed/companies.csv` into `boards` (safe to rerun)
 - `make poll` / `make work` / `make ingest`: enqueue due boards / process due jobs / both
 - `make extract [LIMIT=N]`: extract `PostingFacts` for stale postings through the queue (costs money; `LIMIT` caps it)
@@ -91,6 +92,7 @@ Fill these in as they're created in M0.
 - `make test`: run unit tests (against the separate `jobradar_test` database)
 - `make golden-sample`: draw the golden set once (manifest, snapshots, ATS auto labels); refuses to overwrite without `ARGS="--force"`
 - `make golden-snapshot`: rebuild the gitignored posting snapshots from the committed manifest (new machine)
+- `make prelabel [RUN=1] [LIMIT=N]`: draft dev-posting labels with `prompts/prelabel.vN.md` (Opus) for `make label` to offer after 20 blind labels; without `RUN=1` it only prints a cost estimate
 - `make label`: blind labeling tool (Streamlit): posting labels, relevance grades, judge labels
 - `make eval`: run the eval suite against the dev split (costs money on a cache miss; cached reruns are free)
 - `make eval-holdout`: run against the holdout (only before a release, and only when I ask)

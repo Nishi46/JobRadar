@@ -12,7 +12,13 @@ import pytest
 from psycopg.types.json import Jsonb
 
 from jobradar.evals import label_logic as ll
-from jobradar.evals.schema import GoldenItem, GoldSalaryRange, PostingLabel, Snapshot
+from jobradar.evals.schema import (
+    GoldenItem,
+    GoldSalaryRange,
+    PostingLabel,
+    Snapshot,
+    Suggestion,
+)
 
 Conn = psycopg.Connection[Any]
 NOW = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
@@ -348,6 +354,157 @@ def test_skill_option_label_includes_the_description() -> None:
 def test_label_is_a_posting_label() -> None:
     label = build(form()).label
     assert isinstance(label, PostingLabel)
+
+
+# --- pre-label suggestions -------------------------------------------------------------
+
+SOURCE = "prelabel.v1/claude-opus-5-5"
+
+
+def suggestion(**overrides: Any) -> Suggestion:
+    data: dict[str, Any] = {
+        "key": "ashby:synthco:1",
+        "content_hash": "h1",
+        "source": SOURCE,
+        "track": ["research"],
+        "seniority": "staff_plus",
+        "years_min": 8,
+        "salary_ranges": [],
+        "locations": ["New York, NY", "Remote - US"],
+        "remote_policy": "remote",
+        "visa_sponsorship": "no",
+        "required_skills": ["MLFUND"],
+        "preferred_skills": [],
+        "created_at": NOW,
+    }
+    data.update(overrides)
+    return Suggestion.model_validate(data)
+
+
+def labels(n_blind: int, n_prefilled: int = 0) -> dict[str, PostingLabel]:
+    out: dict[str, PostingLabel] = {}
+    for i in range(n_blind + n_prefilled):
+        prefill = None if i < n_blind else SOURCE
+        label = ll.build_label(
+            item=item(f"l{i}"), values=form(), labeler="me", now=NOW, prefill=prefill
+        ).label
+        assert label is not None
+        out[label.key] = label
+    return out
+
+
+def test_blind_label_has_no_prefill_and_old_rows_still_load() -> None:
+    label = build(form()).label
+    assert label is not None
+    assert label.prefill is None
+    # Rows saved before the field existed have no "prefill" key at all.
+    raw = label.model_dump(mode="json")
+    del raw["prefill"]
+    assert PostingLabel.model_validate(raw).prefill is None
+
+
+def test_build_label_records_the_prefill_source() -> None:
+    label = ll.build_label(item=item("1"), values=form(), labeler="me", now=NOW, prefill=SOURCE)
+    assert label.label is not None
+    assert label.label.prefill == SOURCE
+
+
+def test_blind_count_ignores_prefilled_labels() -> None:
+    assert ll.blind_count(labels(3, 4)) == 3
+
+
+def test_no_suggestion_before_the_blind_minimum() -> None:
+    start = ll.initial_form(
+        item("1"),
+        "dev",
+        existing=None,
+        suggestion=suggestion(),
+        blind_labeled=ll.BLIND_MINIMUM - 1,
+    )
+    assert start == ll.FormStart(values=ll.blank_form(), prefill=None)
+
+
+def test_suggestion_fills_an_unlabeled_dev_item_once_enough_are_blind() -> None:
+    start = ll.initial_form(
+        item("1"),
+        "dev",
+        existing=None,
+        suggestion=suggestion(),
+        blind_labeled=ll.BLIND_MINIMUM,
+    )
+    assert start.prefill == SOURCE
+    assert start.values.track == ["research"]
+    assert start.values.seniority == "staff_plus"
+    assert start.values.years_min == 8
+    assert start.values.locations_text == "New York, NY\nRemote - US"
+    assert start.values.visa_sponsorship == "no"
+    assert start.values.unsure == []  # unsure is the labeler's own judgment, never suggested
+
+
+def test_suggestion_round_trips_into_a_label_unchanged() -> None:
+    start = ll.initial_form(
+        item("1"),
+        "dev",
+        existing=None,
+        suggestion=suggestion(),
+        blind_labeled=ll.BLIND_MINIMUM,
+    )
+    label = ll.build_label(
+        item=item("1"), values=start.values, labeler="me", now=NOW, prefill=start.prefill
+    ).label
+    assert label is not None
+    s = suggestion()
+    assert (label.track, label.seniority, label.locations, label.remote_policy) == (
+        s.track,
+        s.seniority,
+        s.locations,
+        s.remote_policy,
+    )
+
+
+def test_holdout_is_always_blind() -> None:
+    start = ll.initial_form(
+        item("1", split="holdout"),
+        "holdout",
+        existing=None,
+        suggestion=suggestion(),
+        blind_labeled=1000,
+    )
+    assert start.prefill is None
+    assert start.values == ll.blank_form()
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [{"content_hash": "h-old"}, {"key": "ashby:synthco:2"}],
+    ids=["text changed since the suggestion", "suggestion for another posting"],
+)
+def test_a_stale_or_mismatched_suggestion_is_ignored(overrides: dict[str, Any]) -> None:
+    start = ll.initial_form(
+        item("1"),
+        "dev",
+        existing=None,
+        suggestion=suggestion(**overrides),
+        blind_labeled=ll.BLIND_MINIMUM,
+    )
+    assert start == ll.FormStart(values=ll.blank_form(), prefill=None)
+
+
+@pytest.mark.parametrize("prefill", [None, SOURCE])
+def test_an_existing_label_wins_and_keeps_its_own_prefill(prefill: str | None) -> None:
+    existing = ll.build_label(
+        item=item("1"), values=form(), labeler="me", now=NOW, prefill=prefill
+    ).label
+    assert existing is not None
+    start = ll.initial_form(
+        item("1"),
+        "dev",
+        existing=existing,
+        suggestion=suggestion(),
+        blind_labeled=ll.BLIND_MINIMUM,
+    )
+    # Editing a blind label must not turn it into a prefilled one, and vice versa.
+    assert start == ll.FormStart(values=ll.form_from_label(existing), prefill=prefill)
 
 
 # --- relevance and judge helpers -----------------------------------------------------

@@ -2,11 +2,14 @@
 
 label_app.py only draws widgets and calls these functions. Three groups:
 
-- **Posting labels (blind).** Which item comes next, what the labeler is shown, and how
-  raw form values become a validated `PostingLabel`. "Blind" means the view is built from
-  the snapshot's text and ATS *hints* only: never the model's extraction, never ATS pay,
-  never auto labels. Otherwise the gold label drifts toward whatever the model or the ATS
-  said, and the eval ends up measuring agreement with itself.
+- **Posting labels.** Which item comes next, what the labeler is shown, and how raw form
+  values become a validated `PostingLabel`. The view is built from the snapshot's text
+  and ATS *hints* only: never the extractor's output, never ATS pay, never auto labels.
+  Otherwise the gold label drifts toward whatever the model or the ATS said, and the
+  eval ends up measuring agreement with itself. The one exception is `initial_form`: a
+  dev item may start from a pre-label suggestion (a different prompt and model than the
+  extractor) once BLIND_MINIMUM dev labels were made blind, and the label records that
+  it was prefilled.
 - **Relevance labels** (matching eval): read-only queries against a match run, plus a
   blind display order. Judge labels reuse judge.load_notes / judge.render_judge_input
   (agent D's), so the person and the judge read exactly the same input.
@@ -28,7 +31,15 @@ from typing import Any, get_args
 import psycopg
 from pydantic import BaseModel, ConfigDict
 
-from jobradar.evals.schema import GoldenItem, GoldSalaryRange, LabelField, PostingLabel, Snapshot
+from jobradar.evals.schema import (
+    GoldenItem,
+    GoldSalaryRange,
+    LabelField,
+    PostingLabel,
+    Snapshot,
+    Split,
+    Suggestion,
+)
 from jobradar.facts import PayType, RemotePolicy, Seniority, Track, Visa
 from jobradar.render import ats_hints_from_raw, header_paragraph
 from jobradar.taxonomy import SKILL_CODES, SKILLS
@@ -50,6 +61,11 @@ _MIN_PLAUSIBLE_ANNUAL = 10_000
 _CURRENCY = re.compile(r"[A-Z]{3}")
 # LABELING.md location formats: "City, ST" / "City, Country", or "Remote" / "Remote - X".
 _LOCATION = re.compile(r"[^,]+, [^,]+|Remote( - .+)?")
+
+# Dev labels made blind before any suggestion is shown. They are the baseline for
+# checking whether suggestions bias the labels (the extractor's accuracy on blind vs
+# prefilled items).
+BLIND_MINIMUM = 20
 
 
 # --- order and navigation ------------------------------------------------------------
@@ -197,6 +213,56 @@ def form_from_label(label: PostingLabel) -> FormValues:
     )
 
 
+@dataclass(frozen=True)
+class FormStart:
+    values: FormValues
+    prefill: str | None  # pass to build_label: where these values came from
+
+
+def blind_count(labels: Mapping[str, PostingLabel]) -> int:
+    return sum(1 for label in labels.values() if label.prefill is None)
+
+
+def initial_form(
+    item: GoldenItem,
+    split: Split,
+    *,
+    existing: PostingLabel | None,
+    suggestion: Suggestion | None,
+    blind_labeled: int,
+) -> FormStart:
+    """What the form starts from: a saved label as it was saved (keeping its own
+    prefill, so editing never changes whether it was blind), else a matching dev
+    suggestion once enough dev labels are blind, else a blank form. The holdout is
+    always blind: it is the final check, so it gets the least biased labels."""
+    if existing is not None:
+        return FormStart(values=form_from_label(existing), prefill=existing.prefill)
+    usable = (
+        split == "dev"
+        and suggestion is not None
+        and blind_labeled >= BLIND_MINIMUM
+        and (suggestion.key, suggestion.content_hash) == (item.key, item.content_hash)
+    )
+    if not usable or suggestion is None:
+        return FormStart(values=blank_form(), prefill=None)
+    return FormStart(values=form_from_suggestion(suggestion), prefill=suggestion.source)
+
+
+def form_from_suggestion(s: Suggestion) -> FormValues:
+    # `unsure` stays empty: whether a field is unclear is the labeler's own call.
+    return FormValues(
+        track=list(s.track),
+        seniority=s.seniority,
+        years_min=s.years_min,
+        salary_rows=[r.model_dump() for r in s.salary_ranges],
+        locations_text="\n".join(s.locations),
+        remote_policy=s.remote_policy,
+        visa_sponsorship=s.visa_sponsorship,
+        required_skills=list(s.required_skills),
+        preferred_skills=list(s.preferred_skills),
+    )
+
+
 def parse_locations(text: str) -> list[str]:
     """One location per line; whitespace collapsed, blanks dropped, duplicates removed."""
     cleaned = (" ".join(line.split()) for line in text.splitlines())
@@ -204,7 +270,12 @@ def parse_locations(text: str) -> list[str]:
 
 
 def build_label(
-    *, item: GoldenItem, values: FormValues, labeler: str, now: datetime
+    *,
+    item: GoldenItem,
+    values: FormValues,
+    labeler: str,
+    now: datetime,
+    prefill: str | None = None,
 ) -> LabelResult:
     """Validate the form and build the label. Collects every error at once, so the
     labeler fixes them in one pass instead of one per Save click."""
@@ -250,6 +321,7 @@ def build_label(
             "notes": values.notes.strip(),
             "labeler": labeler.strip() or "me",
             "labeled_at": now,
+            "prefill": prefill,
         }
     )
     return LabelResult(label=label, errors=[], warnings=warnings)

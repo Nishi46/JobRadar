@@ -2,7 +2,7 @@
 
 Three modes, picked in the sidebar:
 
-1. Postings (blind): golden-set labels, following docs/LABELING.md.
+1. Postings: golden-set labels, following docs/LABELING.md.
 2. Relevance: grade a match run's top postings 0-3 for the matching eval.
 3. Judge labels: say whether each why-note is faithful to the posting, to calibrate the
    LLM judge.
@@ -12,8 +12,11 @@ label_logic.py, which has tests. Relevance and judge records belong to agent D's
 modules, imported inside their mode functions, so the postings mode works (and this
 file imports) even when the database or those modules are unavailable.
 
-Blind means: the postings view never shows the model's extraction, ATS pay or auto
-labels, and doesn't link to the live posting (an Ashby page shows its pay box). The
+The postings view never shows the model's extraction, ATS pay or auto labels, and
+doesn't link to the live posting (an Ashby page shows its pay box). Once BLIND_MINIMUM
+dev labels were made blind, an unlabeled dev posting's form may start from a pre-label
+suggestion (`make prelabel`, a different prompt and model than the extractor); the
+banner says so and the saved label records it (`prefill`). The holdout stays blind. The
 relevance view shows the run's postings in a fixed shuffle, not the ranker's order, and
 not the why-notes.
 """
@@ -28,7 +31,7 @@ from jobradar.evals import label_logic as ll
 from jobradar.evals.schema import GoldenItem, PostingLabel, Split
 from jobradar.taxonomy import SKILL_CODES
 
-MODES = ("Postings (blind)", "Relevance", "Judge labels")
+MODES = ("Postings", "Relevance", "Judge labels")
 SPLITS: tuple[Split, ...] = ("dev", "holdout")
 
 
@@ -59,6 +62,9 @@ def postings_mode(labeler: str) -> None:
         )
     labels = io.read_labels(split)
     _sidebar_counts(manifest.items, split, labels)
+    blind = ll.blind_count(io.read_labels("dev"))
+    suggestions = io.read_suggestions() if split == "dev" else {}
+    _sidebar_prefill(split, blind, len(suggestions))
 
     order = ll.labeling_order(manifest.items, split)
     done = set(labels)
@@ -78,7 +84,26 @@ def postings_mode(labeler: str) -> None:
         return
 
     items = {i.key: i for i in manifest.items}
-    _label_one(items[current], labels.get(current), split, labeler, order, done, nav)
+    start = ll.initial_form(
+        items[current],
+        split,
+        existing=labels.get(current),
+        suggestion=suggestions.get(current),
+        blind_labeled=blind,
+    )
+    _label_one(items[current], labels.get(current), start, split, labeler, order, done, nav)
+
+
+def _sidebar_prefill(split: Split, blind: int, n_suggestions: int) -> None:
+    if split == "holdout":
+        st.sidebar.caption("Holdout: always blind, no suggestions.")
+    elif blind < ll.BLIND_MINIMUM:
+        st.sidebar.caption(
+            f"Blind dev labels: {blind}/{ll.BLIND_MINIMUM}. Suggestions start after "
+            f"{ll.BLIND_MINIMUM}."
+        )
+    else:
+        st.sidebar.caption(f"Blind dev labels: {blind}. Suggestions on ({n_suggestions} made).")
 
 
 def _sidebar_counts(items: list[GoldenItem], split: Split, labels: dict[str, Any]) -> None:
@@ -103,6 +128,7 @@ def _nav(split: Split) -> dict[str, Any]:
 def _label_one(
     item: GoldenItem,
     existing: PostingLabel | None,
+    start: ll.FormStart,
     split: Split,
     labeler: str,
     order: list[str],
@@ -119,9 +145,16 @@ def _label_one(
             _show_posting(ll.posting_view(snapshot))
         st.caption(f"{item.key} · stratum {item.stratum}" + (" · labeled" if existing else ""))
     with right:
-        values, action = _label_form(item.key, existing, disabled=problem is not None)
+        if start.prefill and existing is None:
+            st.warning(
+                f"Prefilled by {start.prefill}. Check every field against the posting "
+                "and fix what's wrong; tick unsure yourself. Never accept a field unread."
+            )
+        elif start.prefill:
+            st.caption(f"This label started from a suggestion ({start.prefill}).")
+        values, action = _label_form(item.key, start.values, disabled=problem is not None)
     if action == "save":
-        _save(item, values, split, labeler, order, done, nav)
+        _save(item, values, start.prefill, split, labeler, order, done, nav)
     elif action == "skip":
         nav["skipped"].add(item.key)
         _advance(item.key, order, done, nav)
@@ -139,16 +172,13 @@ def _show_posting(view: ll.PostingView) -> None:
         st.text(f"[{pid}] {text}")
 
 
-def _label_form(
-    key: str, existing: PostingLabel | None, *, disabled: bool
-) -> tuple[ll.FormValues, str | None]:
+def _label_form(key: str, v: ll.FormValues, *, disabled: bool) -> tuple[ll.FormValues, str | None]:
     """Draw the form; return its values and which button was pressed (None = none).
 
     Inside st.form, so typing doesn't rerun the script on every keystroke. Widget keys
-    include the item key, so moving to another posting starts from that posting's
-    saved label (or a blank form), never from the previous posting's answers.
+    include the item key, so moving to another posting starts from that posting's own
+    starting values (ll.initial_form), never from the previous posting's answers.
     """
-    v = ll.form_from_label(existing) if existing else ll.blank_form()
     unsure: list[str] = []
 
     def unsure_box(field: str) -> None:
@@ -265,13 +295,16 @@ def _select(label: str, options: tuple[str, ...], value: str | None, key: str) -
 def _save(
     item: GoldenItem,
     values: ll.FormValues,
+    prefill: str | None,
     split: Split,
     labeler: str,
     order: list[str],
     done: set[str],
     nav: dict[str, Any],
 ) -> None:
-    result = ll.build_label(item=item, values=values, labeler=labeler, now=datetime.now(UTC))
+    result = ll.build_label(
+        item=item, values=values, labeler=labeler, now=datetime.now(UTC), prefill=prefill
+    )
     for error in result.errors:
         st.error(error)
     if result.label is None:

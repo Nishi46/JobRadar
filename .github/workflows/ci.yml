@@ -20,7 +20,7 @@ jobs:
       # --locked fails if uv.lock is out of date with pyproject.toml.
       - run: uv sync --locked
         working-directory: pipeline
-      - run: make lint
+      - run: make lint-pipeline
       - run: make test
 
   # Proves the migration chain applies to an empty database.
@@ -59,7 +59,7 @@ jobs:
 
   # The extraction eval gate: checks the committed eval report against the prompt,
   # labels and thresholds. No database, no API key, no network calls; it passes with
-  # "gate inactive" until the first golden labels are committed.
+  # "gate inactive" until every dev item in the manifest has a committed label.
   eval-gate:
     runs-on: ubuntu-latest
     steps:
@@ -71,3 +71,25 @@ jobs:
       - run: uv sync --locked
         working-directory: pipeline
       - run: make eval-gate
+
+  # web/ (Next.js): lint, format check, type check, unit tests, production build.
+  # No backend needed: pages fetch at request time, so `next build` never calls the API.
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      # npm ci fails if package-lock.json is out of date with package.json.
+      - run: npm ci
+      - run: make lint-web
+        working-directory: .
+      - run: make test-web
+        working-directory: .
+      - run: npm run build

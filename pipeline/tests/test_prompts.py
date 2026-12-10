@@ -174,12 +174,29 @@ def test_load_missing_prompt_raises(tmp_path: Path) -> None:
         load_prompt("demo", 7, prompts_dir=tmp_path)
 
 
+def test_load_ignores_drafts_subfolder(tmp_path: Path) -> None:
+    # A draft in prompts/drafts/ must not become the default the worker and the eval gate
+    # use (they load the latest version) before it has an eval report.
+    write(tmp_path, "demo.v2.md", VALID)
+    (tmp_path / "drafts").mkdir()
+    write(tmp_path / "drafts", "demo.v3.md", VALID.replace("version: 2", "version: 3"))
+    assert load_prompt("demo", prompts_dir=tmp_path).version == 2
+    with pytest.raises(FileNotFoundError, match="v3"):
+        load_prompt("demo", 3, prompts_dir=tmp_path)
+
+
 # --- the real prompt files ---------------------------------------------------------------
 
 
 def test_prompts_dir_is_the_repo_prompts_folder() -> None:
     assert PROMPTS_DIR.name == "prompts"
     assert (PROMPTS_DIR.parent / "pipeline").is_dir()
+
+
+def test_draft_prompts_parse() -> None:
+    # Drafts are never loaded, so catch a template error here rather than at promotion.
+    for path in sorted((PROMPTS_DIR / "drafts").glob("*.md")):
+        parse_prompt(path.read_text(encoding="utf-8"), filename=path.name)
 
 
 @pytest.mark.parametrize(

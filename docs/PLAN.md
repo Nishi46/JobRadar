@@ -159,7 +159,7 @@ Make quality a number that can block a release. This is the milestone interviewe
 **Build: the release gate**
 
 - [x] Eval report with bootstrap confidence intervals, so you can tell noise from a real improvement (`make eval`; Clopper–Pearson for 0/1 metrics, paired bootstrap for comparisons, D-027)
-- [x] GitHub Action that runs the suite whenever prompts or model config change, and fails on a regression past thresholds you set. The `eval-gate` CI job checks committed, stamped reports with no API calls (D-023, D-028); it stays inactive until dev labels exist. `default_min_drop = 0.02` is a proposal I still have to confirm
+- [x] GitHub Action that runs the suite whenever prompts or model config change, and fails on a regression past thresholds you set. The `eval-gate` CI job checks committed, stamped reports with no API calls (D-023, D-028); it stays inactive until every dev item is labeled (D-035). `default_min_drop = 0.02` confirmed 2026-11-29 (D-028)
 - [ ] Error-analysis notebook: read 30 failures, group them by type, fix the biggest group, re-run (code built 2026-11-29; needs labels): `make error-analysis` writes the grouped failures to `evals/private/`
 
 **What you're learning**
@@ -181,14 +181,14 @@ Put it in front of people, and capture every reaction as future eval data.
 
 **Build**
 
-- [ ] FastAPI endpoints: profile, match feed, posting detail, feedback
+- [ ] FastAPI endpoints: profile, match feed, posting detail, feedback (built 2026-12-04 with a dev auth stub, D-037–D-039, `docs/API.md`; profile creation from a resume and sign-in still to do). `web/` scaffolded (D-040, D-041); pages are placeholders
 - [ ] Next.js app with magic-link sign-in: paste a resume, review the extracted skills, set filters (track, location, remote, minimum pay)
 - [ ] Match feed: each card shows the extracted fields, the "why it matches" note, and a link to the original posting
 - [ ] Posting page: extracted fields with their evidence paragraphs highlighted
 - [ ] "What would I need to learn for this role?" streamed with the Vercel AI SDK, cached after the first generation
 - [ ] Market page: skill frequency across all tracked postings, refreshed weekly (a live version of the 50-posting analysis)
 - [ ] Weekly email digest of new matches through Resend, sent by a worker job
-- [ ] Feedback on every card and email (good match, not relevant, applied, wrong field), stored with the prompt version that produced it
+- [ ] Feedback on every card and email (good match, not relevant, applied, wrong field), stored with the prompt version that produced it (data model and `POST /feedback` built, D-037; UI buttons still to do)
 
 **What you're learning**
 

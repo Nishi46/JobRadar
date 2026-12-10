@@ -1,4 +1,5 @@
-"""The CI eval gate: inactive without labels, and every way a report can go stale or fail.
+"""The CI eval gate: inactive until the dev split is fully labeled, and every way a report
+can go stale or fail.
 
 Reports are produced by the real runner with a fake provider, so the stamps the gate
 checks are the ones `make eval` really writes.
@@ -8,7 +9,7 @@ from collections.abc import Callable
 
 import pytest
 
-from eval_fixtures import eval_tree, gold, write_golden_set  # noqa: F401
+from eval_fixtures import eval_tree, gold, item, write_golden_set  # noqa: F401
 from extract_fakes import FakeProvider, good_facts, llm_result
 from jobradar.evals import gate, io, paths, runner
 from jobradar.evals.report import load_thresholds, write_report
@@ -78,7 +79,41 @@ def test_an_empty_labels_file_is_also_inactive() -> None:
     assert gate.run_gate().active is False
 
 
+def test_partial_labels_are_inactive_with_a_count(capsys: pytest.CaptureFixture[str]) -> None:
+    ks = keys(2)
+    write_golden_set([gold(ks[0])], keys=ks)
+
+    assert gate.main() == 0
+    out = capsys.readouterr().out
+    assert "gate inactive: 1/4 dev items labeled" in out
+    assert "activates when every dev item is labeled" in out
+
+
+def test_holdout_items_do_not_count_toward_activation() -> None:
+    ks = keys(1)
+    write_golden_set([gold(k) for k in ks], keys=ks)
+    manifest = io.read_manifest()
+    assert manifest is not None
+    holdout = item("greenhouse:examplo:9", split="holdout")
+    io.write_manifest(manifest.model_copy(update={"items": [*manifest.items, holdout]}))
+
+    assert gate.run_gate().active
+
+
+def test_a_stray_label_neither_activates_the_gate_nor_hides() -> None:
+    # A label whose key is not a dev manifest item is not progress; the gate says so.
+    ks = keys(1)
+    write_golden_set([gold(ks[0]), gold("greenhouse:examplo:9")], keys=ks)
+
+    result = gate.run_gate()
+
+    assert not result.active
+    assert any("1/2 dev items labeled" in line for line in result.lines)
+    assert any("greenhouse:examplo:9" in line for line in result.lines)
+
+
 def test_labels_without_a_report_fail() -> None:
+    # Every dev item labeled (golden() labels all of them): the gate is active.
     golden()
 
     result = gate.run_gate()

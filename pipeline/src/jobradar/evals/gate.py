@@ -8,8 +8,13 @@ it reads committed files only.
 Steps:
 
 1. The prompt the pipeline uses is the latest `prompts/extract_posting.v*.md`.
-2. No dev labels yet -> "gate inactive", exit 0. Before labeling starts there is nothing
-   to check, and a red CI for everyone would only teach people to ignore it.
+2. Not every dev item in the manifest has a label yet -> "gate inactive: k/n dev items
+   labeled", exit 0. Labeling is gradual, and a report over a half-labeled set is a
+   moving target: every label batch would change the labels' sha256 and fail CI until
+   someone re-ran `make eval`. A red CI during labeling would only teach people to ignore
+   it. Only labels whose key is a dev manifest item count; stray ones are listed. Skips
+   in the labeling tool are not saved, so a skipped item still counts as unlabeled.
+   The holdout plays no part here.
 3. Its dev report (`evals/reports/extraction.dev.<prompt>.v<N>.json`) must exist and
    its stamps must match the files on disk: the prompt file's sha256, the model in the
    prompt's frontmatter, the manifest's and the dev labels' sha256, and it must cover
@@ -24,6 +29,7 @@ Exit 1 with one line per problem on failure. The holdout is never read here.
 """
 
 import sys
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -40,7 +46,7 @@ from jobradar.evals.schema import EvalReport
 from jobradar.extract import PROMPT_NAME
 from jobradar.prompts import Prompt, load_prompt
 
-INACTIVE = "no golden labels yet: gate inactive"
+INACTIVE = "gate inactive"
 
 
 @dataclass
@@ -99,11 +105,31 @@ def _fresh_report(prompt: Prompt, n_labels: int, result: GateResult) -> EvalRepo
     return None if problems else report
 
 
+def _inactive_reason(labels: Collection[str]) -> list[str] | None:
+    """Lines explaining why the gate is inactive, or None once every dev item is labeled."""
+    manifest = io.read_manifest()
+    dev = {i.key for i in manifest.items if i.split == "dev"} if manifest else set()
+    if not dev:
+        return [f"{INACTIVE}: no golden set sampled yet"]
+    done = len(dev & set(labels))
+    lines = []
+    if done < len(dev):
+        lines.append(
+            f"{INACTIVE}: {done}/{len(dev)} dev items labeled; "
+            "activates when every dev item is labeled"
+        )
+    stray = sorted(set(labels) - dev)
+    if stray and lines:
+        lines.append(f"warning: {len(stray)} dev label(s) not in the manifest: {', '.join(stray)}")
+    return lines or None
+
+
 def run_gate() -> GateResult:
     prompt = load_prompt(PROMPT_NAME, prompts_dir=paths.PROMPTS)
     labels = io.read_labels("dev")
-    if not labels:
-        return GateResult(active=False, lines=[INACTIVE])
+    inactive = _inactive_reason(labels)
+    if inactive is not None:
+        return GateResult(active=False, lines=inactive)
     result = GateResult(active=True)
     result.lines.append(f"gate: {prompt.name} v{prompt.version}, {len(labels)} dev labels")
 

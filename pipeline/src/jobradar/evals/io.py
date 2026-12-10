@@ -17,7 +17,7 @@ from typing import Protocol
 from pydantic import BaseModel
 
 from jobradar.evals import paths
-from jobradar.evals.schema import AutoLabel, Manifest, PostingLabel, Snapshot, Split
+from jobradar.evals.schema import AutoLabel, Manifest, PostingLabel, Snapshot, Split, Suggestion
 
 
 class _Keyed(Protocol):
@@ -102,3 +102,7 @@ def upsert_label(split: Split, label: PostingLabel) -> None:
 
 def read_auto_labels() -> dict[str, AutoLabel]:
     return read_jsonl(paths.AUTO_LABELS, AutoLabel)
+
+
+def read_suggestions() -> dict[str, Suggestion]:
+    return read_jsonl(paths.SUGGESTIONS, Suggestion)

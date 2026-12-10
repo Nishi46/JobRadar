@@ -26,6 +26,8 @@ REPORTS = EVALS / "reports"
 SNAPSHOTS = EVALS / "snapshots" / "postings.jsonl"
 CACHE = EVALS / "cache"
 PRIVATE = EVALS / "private"
+# Pre-label suggestions (evals/prelabel.py): derived from posting text, so gitignored.
+SUGGESTIONS = PRIVATE / "suggestions.jsonl"
 PROMPTS = REPO_ROOT / "prompts"
 
 

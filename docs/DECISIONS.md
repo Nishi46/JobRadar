@@ -16,6 +16,62 @@ Every non-obvious technical choice: a library, a schema shape, a metric, a thres
 
 ---
 
+## D-041 · 2026-12-04 · snake_case on the wire, camelCase in TypeScript, converted only in the web API client
+
+**Context:** FastAPI/Pydantic emits snake_case JSON; TypeScript convention is camelCase.
+**Options considered:** Keep snake_case in TS (no conversion, un-idiomatic); camelCase aliases in Pydantic (changes the contract for every consumer, including the CLI and evals); convert keys in one place on the web side.
+**Decision:** `web/src/lib/api/case.ts` converts keys (never values) deeply; `client.ts` camelizes every response before the Zod parse and snake-cases request bodies. Zod schemas are camelCase. Enum values and skill codes stay as-is (`forward_deployed`, `llm_apis`).
+**Why:** The API stays Python-shaped for every other consumer, TS stays idiomatic, and the conversion is one tested file. The cost: data-keyed maps (`{"llm_apis": 12}`) would be mangled, so the API returns lists of `{code, count}`; keys like `top_5` don't round-trip.
+**Revisit if:** TS types get generated from FastAPI's OpenAPI schema, or an endpoint genuinely needs a data-keyed map.
+
+## D-040 · 2026-12-04 · Web fetches the API from server components; the API URL is a server-only env var
+
+**Context:** `web/` needs the FastAPI base URL, and sign-in will add a token to every API call.
+**Options considered:** `NEXT_PUBLIC_API_URL` with client-side fetching (URL and token in the browser, CORS needed); server-only `JOBRADAR_API_URL` used by server components; a Next route-handler proxy (same secrecy, an extra hop for no benefit yet).
+**Decision:** Server components call the API through `web/src/lib/api/client.ts`, which imports `server-only`, reads `JOBRADAR_API_URL` at request time and validates every response with Zod. Interactive pieces (feedback buttons, streaming) go through server actions or route handlers, not straight to FastAPI. npm with a lockfile, Node 22 (`web/.nvmrc`).
+**Why:** Token and URL stay out of the bundle, there's one choke point for validation and errors, and pages render with data on first paint. `next build` needs no backend because routes render per request.
+**Revisit if:** a page needs frequent client-side refetching, or web and API move to the same origin.
+
+## D-039 · 2026-12-04 · Auth seam: one dependency, a dev header stub that fails closed
+
+**Context:** Magic-link sign-in comes later in M4, but the UI needs authenticated routes now.
+**Options considered:** No auth until sign-in exists (UI can't be built); a dev stub behind one flag (one forgotten variable from open in production); a stub needing two opt-ins and defaulting to off.
+**Decision:** `api.deps.current_profile` alone decides who the caller is. The stub reads `X-Dev-Profile` and needs both `JOBRADAR_AUTH_MODE=dev_header` and `JOBRADAR_ENV` = dev or test. `JOBRADAR_ENV` defaults to production, where settings refuse dev auth; with nothing set every user route is 401. `make api` sets both and binds to 127.0.0.1.
+**Why:** Forgotten config fails closed, and magic link later replaces one function without touching routes.
+**Revisit if:** sign-in lands (remove the stub or keep it test-only).
+
+## D-038 · 2026-12-04 · API shape: /me routes, no descriptions, the posting page returns only cited paragraphs
+
+**Context:** The web app needs profile, feed, posting detail and feedback. Posting text belongs to employers; profiles are personal data.
+**Options considered:** Full description on the posting page (republishes it); nothing, link out (users can't check fields); only the paragraphs the facts and why-note cite.
+**Decision:** Feed items carry extracted fields and the original `url`, never text. The posting page returns facts with evidence ids plus only the cited paragraphs (paragraph 0 rebuilt as extraction rendered it), none when facts are stale. Routes are `/me/...`; sync handlers over psycopg, one connection per request; shapes reuse the pipeline's Pydantic models. Full contract in `docs/API.md`.
+**Why:** Users can check every field against its source without us republishing the posting. Stale citations point at changed text, so hiding them beats highlighting the wrong sentence. Identity stays out of URLs and access logs.
+**Revisit if:** cited text gets too close to the whole posting (measured 2026-12-04: median 19% of characters, p90 36%, p95 41%); then return evidence sentences only. Add a pool when traffic justifies it.
+
+## D-037 · 2026-12-04 · Feedback is an append-only log with provenance copied onto each row
+
+**Context:** Feedback on cards, emails and posting pages becomes eval data: relevance grades for NDCG and field corrections for extraction. Users double-click and change their minds.
+**Options considered:** One mutable row per (profile, posting), latest wins (loses history and what was shown); an append-only log with latest-wins as a query; only foreign keys to `posting_facts`/`llm_runs` (smaller, but those rows get overwritten or trimmed).
+**Decision:** `feedback` (migration 0005) is append-only. The server looks up provenance at click time and copies it onto the row: extraction prompt, model and content hash; re-rank prompt and model; for `wrong_field` the shown value. A client UUID unique per profile makes retries idempotent (same id, different body → 409). Relevance maps to eval grades not_relevant 0, good_match 2, applied 3; nothing maps to 1. `wrong_field` uses the `LabelField` names. A composite FK to `matches` proves a card's posting was in that run.
+**Why:** A label is only valid for the text and prompts it judged, and both get overwritten over time, so the row carries them. A log keeps when an opinion changed and what was seen; latest-wins can be recomputed, an overwritten row can't. Feedback isn't blind (the user saw rank and why-note), so the run link keeps that context for any export.
+**Revisit if:** users need undo (add a retraction kind), or an export shows feedback is too position-biased to use as relevance labels.
+
+## D-036 · 2026-12-04 · extract_posting v2: visa "authorized to work" → no, Bay Area region → SFO-BA (draft, not yet evaluated)
+
+**Context:** D-033 set two labeling rules that differ from prompt v1: "Must be authorized to work in the US" on its own is visa `no` (v1: `unstated`), and the SF Bay Area as a region is `SFO-BA` (v1 writes its own spelling). Until a prompt adopts them, v1 is scored wrong on those postings by design. There is no v1 baseline yet because dev labels are still being made.
+**Options considered:** Leave v1 and accept the misses; adopt both rules in one new version that changes nothing else; adopt them in two versions (cleaner attribution, twice the eval runs, and the rules touch unrelated fields anyway).
+**Decision:** v2 adds exactly these two rules; model, settings and every other line are unchanged. It lives in `prompts/drafts/`, which the loader, the extract worker and the gate don't read (the loader's glob isn't recursive; a test pins this). Promotion: v1 baseline report first, then move the file into `prompts/`, `make eval ARGS="--prompt-version 2"` on dev, and compare with v1 by paired bootstrap.
+**Why:** One concern per version keeps the before/after a measurement of these two rules alone. A v2 in `prompts/` would immediately become the worker's default (re-queueing every posting for re-extraction) and make the gate demand reports that can't exist yet.
+**Revisit if:** the paired comparison's interval overlaps zero on visa or locations, another field regresses, or the `SFO-BA` rule makes the model collapse named Bay Area cities into the region.
+
+## D-035 · 2026-12-04 · The eval gate activates only when the dev split is fully labeled
+
+**Context:** The CI gate (`make eval-gate`) went active as soon as one dev label existed. Labeling 160 dev postings takes many sessions, and every batch changes the labels' sha256 and item count, so CI went red until a fresh `make eval` report was committed over a half-labeled, unrepresentative subset.
+**Options considered:** Activate on any label (red CI throughout labeling, which teaches people to ignore it); activate at a minimum count such as 50 (still red after each later batch, and biased toward whatever was labeled first); commit a fresh report with every label batch (a `make eval` per batch and churning reports); activate only when every dev manifest item has a label.
+**Decision:** The gate is inactive (exit 0, `gate inactive: k/n dev items labeled; activates when every dev item is labeled`) until every dev item in the manifest has a label in `evals/data/dev/labels.jsonl`. Labels whose key isn't a dev manifest item don't count and are listed as a warning. The holdout plays no part. Once active, stamps, thresholds and the regression rule are unchanged.
+**Why:** CI stays green while labeling happens gradually, and the first report the gate checks covers the whole stratified dev sample, so its metrics and confidence intervals mean what DESIGN §6 intends. Skips in the labeling tool aren't saved, so a posting that should be dropped (e.g. an internship that slipped through) blocks activation until it is labeled or removed from the golden set.
+**Revisit if:** an item has to be permanently excluded (add a saved exclusion that the gate and the runner both honor), or labeling stalls well short of 160 and a smaller but complete split is wanted.
+
 ## D-034 · 2026-11-29 · Pay agreement compares pay type and uses an hourly tolerance
 
 **Context:** The ATS cross-check (`validate._agrees`) compared currency and min/max within $5,000 only. A yearly tolerance applied to hourly figures made $50/hr "agree" with $4,000/hr, and an OTE range could "agree" with a base-salary range of the same numbers. The eval metrics had already fixed this on their side (D-027), so production and evals disagreed on what "the same pay" means.

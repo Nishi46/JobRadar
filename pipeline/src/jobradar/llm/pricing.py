@@ -42,6 +42,12 @@ PRICES: dict[str, ModelPrice] = {
     "claude-sonnet-5-5": ModelPrice(
         input=2.00, output=10.00, cache_read=0.10, cache_write=2.50, cache_in_input=False
     ),
+    # The golden-set pre-labeler (prompts/prelabel). $4 / $20 per MTok, cache reads
+    # $0.20; the 5-minute cache write is 1.25x input = $5.00. From the claude-api skill
+    # reference (model table, cached 2026-11-03).
+    "claude-opus-5-5": ModelPrice(
+        input=4.00, output=20.00, cache_read=0.20, cache_write=5.00, cache_in_input=False
+    ),
     "gpt-6.2-sol": ModelPrice(
         input=2.00, output=10.00, cache_read=0.10, cache_write=None, cache_in_input=True
     ),

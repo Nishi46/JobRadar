@@ -273,7 +273,13 @@ def shown_paragraph_ids(row: CandidateRow) -> set[int]:
     Mirrors render._cited_ids on the typed facts; a test renders a candidate and checks
     the two agree, so a change to what render shows can't silently loosen this check.
     """
-    f = row.facts
+    return {p["id"] for p in row.paragraphs} & cited_ids(row.facts)
+
+
+def cited_ids(f: PostingFacts) -> set[int]:
+    """Every paragraph id the facts cite, including 0 (the derived header, D-016). The
+    API's posting page uses this too, to return exactly the paragraphs the user needs
+    to check the fields, and nothing more of the employer's text."""
     cited: set[int] = set()
     for field in (
         f.track,
@@ -287,7 +293,7 @@ def shown_paragraph_ids(row: CandidateRow) -> set[int]:
     if f.salary.evidence is not None:
         cited.add(f.salary.evidence)
     cited.update(s.evidence for s in (*f.required_skills, *f.preferred_skills))
-    return {p["id"] for p in row.paragraphs} & cited
+    return cited
 
 
 def validate_rerank(
@@ -368,13 +374,19 @@ _MARK_RERANKED = "UPDATE match_runs SET status = 'ok', reranked = %s WHERE id = 
 
 # The current facts are shown (re-extraction may have refreshed them since the run);
 # never cleaned_text or description_html: link to the original instead (CLAUDE.md).
+# The API's feed reads this too, so the CLI and the web card show the same fields;
+# the extraction provenance lets the card say which prompt produced what it shows.
 _FEED = """
     SELECT m.final_rank, m.stage1_rank, m.overlap_score, m.why, m.why_evidence,
            m.skills_to_learn, p.id AS posting_id, b.company, p.title, p.url,
-           f.display_salary,
+           p.status AS posting_status,
+           f.status AS facts_status, f.display_salary, f.pay_source,
            f.facts -> 'track' -> 'value'         AS track,
            f.facts -> 'seniority' ->> 'value'    AS seniority,
-           f.facts -> 'remote_policy' ->> 'value' AS remote_policy
+           f.facts -> 'remote_policy' ->> 'value' AS remote_policy,
+           f.facts -> 'locations' -> 'value'     AS locations,
+           f.prompt_name, f.prompt_version, f.model,
+           f.status = 'ok' AND f.content_hash = p.content_hash AS facts_fresh
     FROM matches m
     JOIN postings p           ON p.id = m.posting_id
     JOIN boards b             ON b.id = p.board_id

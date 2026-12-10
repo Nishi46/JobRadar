@@ -105,6 +105,30 @@ class PostingLabel(_Strict):
     notes: str = ""
     labeler: str = "me"
     labeled_at: datetime
+    # Where the form's starting values came from: None = labeled blind, otherwise the
+    # Suggestion.source the person confirmed or corrected. Kept so blind and prefilled
+    # labels can be compared later (does the prefill pull answers toward the model?).
+    prefill: str | None = None
+
+
+class Suggestion(_Strict):
+    """A model's proposed label for one posting, offered to the labeler as a starting
+    point (`make prelabel`). Gitignored like the cache: it is derived from posting text.
+    Never a label itself and never scored: only what a person saves is gold."""
+
+    key: str
+    content_hash: str  # the text it was made from; a mismatch means it is stale
+    source: str  # f"{prompt name}.v{version}/{model}", copied onto PostingLabel.prefill
+    track: list[Track]
+    seniority: Seniority
+    years_min: int | None
+    salary_ranges: list[GoldSalaryRange]
+    locations: list[str]
+    remote_policy: RemotePolicy
+    visa_sponsorship: Visa
+    required_skills: list[str]
+    preferred_skills: list[str]
+    created_at: datetime
 
 
 class AutoLabel(_Strict):

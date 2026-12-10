@@ -174,9 +174,18 @@ Before committing, check `git status` shows nothing under the gitignored folders
 | `<metric> = 0.xxx, needs >= T: FAIL` | Below a DESIGN §6 target. Run `make error-analysis`, fix the biggest error group in a new prompt version. Never lower the threshold without my approval |
 | `<metric> missing from the report` / `has no value (n = 0)` | No labeled posting exercises that metric (e.g. no labeled salaries). Label more postings of that kind |
 | `<metric>: -0.0xx [lo, hi] ...: FAIL` | A clear regression against the baseline (whole paired CI below 0 and a drop ≥ 0.02). Read the error analysis for the new version; don't ship it |
-| `no golden labels yet: gate inactive` | Not a failure: the gate passes until dev labels exist |
+| `gate inactive: k/n dev items labeled; activates when every dev item is labeled` | Not a failure: the gate passes until every dev item in the manifest has a label (D-035). A "not in the manifest" warning means a dev label's key isn't a dev item; ask before touching the labels file |
 
 **The holdout.** Never read holdout labels or holdout results while iterating on a prompt; `make error-analysis` only reads dev for this reason. `make eval-holdout` runs only before a release, and only when I ask for it. Labeling holdout postings in `make label` is fine; looking at how the model does on them is what spoils them.
+
+## API (M4, runs locally until M5)
+
+- Start: `make dev`, then `make api` (127.0.0.1:8000, uvicorn reload). Health: `GET /healthz`, which also checks Postgres. Logs are uvicorn's access log (paths only, never bodies).
+- Call it as a profile (dev stub, D-039): `curl -H "X-Dev-Profile: <name>" localhost:8000/me/feed`. Endpoint shapes: `docs/API.md`.
+- 401 everywhere: `JOBRADAR_AUTH_MODE` or `JOBRADAR_ENV` is unset (expected in production until sign-in). Startup error "dev-only stub is refused": dev auth was enabled with `JOBRADAR_ENV=production`.
+- Recent feedback: `SELECT kind, count(*) FROM feedback WHERE created_at > now() - interval '7 days' GROUP BY 1`.
+- `alembic downgrade` below 0005 refuses while `feedback` has rows. Export them first; never delete feedback to make a downgrade pass (it is future eval data, D-037).
+- Web: `cd web && nvm use && npm ci && npm run dev`, with `JOBRADAR_API_URL=http://127.0.0.1:8000` (see `web/.env.example`).
 
 ## Common incidents
 

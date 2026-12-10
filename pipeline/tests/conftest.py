@@ -30,8 +30,10 @@ def db() -> Iterator[psycopg.Connection[Any]]:
 # Children before parents: every table here is referenced by the ones before it with
 # ON DELETE RESTRICT, so deleting a parent first fails once the dev database holds
 # real data. M2 tables (matches, posting_facts, llm_runs, profiles) come first because
-# they reference postings and jobs.
+# they reference postings and jobs. feedback (M4) references matches, postings and
+# profiles, so it goes first of all.
 INGESTION_TABLES = (
+    "feedback",
     "matches",
     "match_runs",
     "llm_runs",

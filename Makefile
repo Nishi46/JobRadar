@@ -5,14 +5,26 @@ export
 
 COMPOSE := docker compose -f infra/docker-compose.yml
 
-.PHONY: dev down seed poll work ingest extract match profile cost test test-db lint eval eval-holdout \
-	golden-sample golden-snapshot label eval-gate error-analysis eval-match judge judge-calibrate
+.PHONY: dev down seed poll work ingest extract match profile cost test test-db test-web lint lint-pipeline lint-web eval eval-holdout \
+	golden-sample golden-snapshot label prelabel eval-gate error-analysis eval-match judge judge-calibrate \
+	api
 
 # Start Postgres, wait for its healthcheck, then apply migrations.
-# Starting the API gets added here in M4.
+# The API runs in the foreground in its own terminal: make api.
 dev:
 	$(COMPOSE) up --detach --wait
 	cd pipeline && uv run alembic upgrade head
+
+# The FastAPI app on http://127.0.0.1:8000 (docs at /docs), reloading on code changes.
+# Dev auth is on here and only here: requests name a profile with an X-Dev-Profile
+# header. It needs both variables below, and refuses to start with JOBRADAR_ENV=production
+# (jobradar/api/deps.py). Bound to 127.0.0.1 so the stub is never reachable from outside.
+API_PORT ?= 8000
+api:
+	cd pipeline && JOBRADAR_ENV=dev JOBRADAR_AUTH_MODE=dev_header \
+	  JOBRADAR_CORS_ORIGINS=http://localhost:3000 \
+	  uv run uvicorn jobradar.api.app:create_app --factory --reload \
+	  --host 127.0.0.1 --port $(API_PORT)
 
 # Load pipeline/seed/companies.csv into the boards table. Safe to rerun.
 seed:
@@ -75,11 +87,23 @@ test-db:
 test: test-db
 	cd pipeline && DATABASE_URL=$(TEST_DATABASE_URL) uv run pytest
 
-# web/ does not exist until M4; its lint and type check get added then.
-lint:
+# Both halves; CI runs them as separate jobs (lint-pipeline needs uv, lint-web needs Node).
+lint: lint-pipeline lint-web
+
+lint-pipeline:
 	cd pipeline && uv run ruff check .
 	cd pipeline && uv run ruff format --check .
 	cd pipeline && uv run mypy
+
+# ESLint, Prettier check, then TypeScript. Needs `npm ci` in web/ first (Node from web/.nvmrc).
+lint-web:
+	cd web && npm run lint
+	cd web && npm run format:check
+	cd web && npm run typecheck
+
+# Vitest unit tests for web/ (no backend needed).
+test-web:
+	cd web && npm test
 
 # --- M3 evals (jobradar/evals/) -----------------------------------------------------
 # Posting text and anything from a real profile stay in gitignored evals/ folders; only
@@ -92,6 +116,11 @@ golden-sample:
 # Rebuild the gitignored snapshots for an existing manifest (e.g. on a new machine).
 golden-snapshot:
 	cd pipeline && uv run python -m jobradar.evals.sample --snapshot-only
+
+# Draft labels for unlabeled dev postings, offered in `make label` after 20 blind labels.
+# Without RUN=1 it only prints a cost estimate.  make prelabel RUN=1 LIMIT=5
+prelabel:
+	cd pipeline && uv run python -m jobradar.evals.prelabel $(if $(RUN),--run) $(if $(LIMIT),--limit $(LIMIT))
 
 # The blind labeling tool (Streamlit) at http://localhost:8501
 label:
