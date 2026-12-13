@@ -16,6 +16,21 @@ Every non-obvious technical choice: a library, a schema shape, a metric, a thres
 
 ---
 
+## D-049 · 2026-12-13 · First judge calibration: judge_why v1 does not meet the kappa bar (self-agreement labels)
+
+**Context:** DESIGN §6 lets the LLM judge (judge_why v1, claude-sonnet-5-5) gate anything only once Cohen's kappa with hand labels is ≥ 0.6. Notes: 60 why-notes from match runs 98 and 108 (profile `me`, 2026-11-25) and 110 (a new synthetic profile `synth-ml`, 2026-12-13), 60 distinct postings. Run 109 (a rerun of `me` on the same 20 postings as 108) was judged but not labeled.
+**Options considered:** Label all 60 myself; a separate Claude subagent labels them; I label a subset. I chose the subagent (no access to the judge prompt or verdicts; reasons prefixed `[claude-subagent]`). I then decided four line-drawing rules (LABELING J1–J4) after seeing the judge's reasons on four notes, and Claude applied them to the 11 borderline notes (reasons prefixed `[user rules 2026-12-13, applied by Claude]`). So the labels are Claude's, except where my rules settled a case.
+**Result (n=60):**
+- Cohen's kappa 0.550 [0.000, 1.000]; raw agreement 0.950 [0.883, 1.000]. **Below the 0.6 bar: the judge may not gate anything.**
+- Labels: 58 faithful, 2 unfaithful. The judge catches both unfaithful notes (2/2) but only 2 of its 5 flags are right: it flagged 3 notes the labels call faithful, all over strict wording (two "mid-level" inferred from years, against J1; one "five-year minimum" for "5+ years", against J4).
+- Before the rules (pure subagent labels): kappa 0.314 [0.000, 0.792], 4 false flags, 1 of which (98:4690, "a management role") I then ruled unfaithful.
+- Spend: judge $0.0936 (runs 109, 110) + $0.0878 (runs 98, 108) = $0.18; prep (rerank runs 109, 110 and the synthetic profile) $0.076.
+**Caveats:**
+- *Self-agreement:* ~49 labels are a Claude subagent's, not mine, and the judge is Claude. A high kappa would not have shown the judge matches my judgment; this low one mainly shows a different line on wording.
+- *Too few unfaithful notes:* 2 of 60. Kappa's interval spans almost everything; one note changes it a lot.
+- *Informed relabel:* I saw the judge's reasons on 4 notes before deciding J1–J4.
+**Next:** a judge_why v2 that applies J1 and J4 (don't flag inferred levels or "5+ years" as a minimum), then rejudge (cheap); add deliberately unfaithful notes (one claim changed) to get enough negatives for kappa to mean something; I hand-label a subset so at least part of the calibration is human.
+
 ## D-048 · 2026-12-13 · First holdout run: v1 vs v5, paired on the 40 holdout postings
 
 **Context:** v2–v5 were written against the 160 dev labels only. The 40 holdout postings were labeled blind by a separate Claude subagent (`labeler = "claude-subagent"`, no prefill). It read only LABELING.md, SKILLS.md, the label schema and tool, the manifest and the snapshots; no prompts, reports, cache, model outputs or dev labels. 14 of 40 labels have unsure fields (15 fields, mostly track). Question: do the dev gains of v5 over v1 hold on postings no prompt was fitted to?

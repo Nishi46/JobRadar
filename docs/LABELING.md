@@ -230,6 +230,17 @@ note makes about the posting supported by those paragraphs?**
   afterwards (`make judge-calibrate`, Cohen's kappa ≥ 0.6 before the judge may gate
   anything).
 
+Line-drawing rules (decided 2026-12-13, D-049):
+- **J1** A level inferred from the stated years ("mid-level" for "3+ years" with no level
+  named) is `yes`: it follows this guide's seniority rules.
+- **J2** A role-type claim the cited text doesn't support is `no`: "a management role" for
+  a Product Manager job with nothing about managing people.
+- **J3** Calling a skill "a plus" or "a bonus" when the posting doesn't mark it optional is
+  `no`. "A bonus match" about *your* fit is out of scope, so `yes`.
+- **J4** A paraphrase that keeps the cited meaning is `yes`: "remote" from a cited
+  "remote-first" paragraph, "cloud skills" for a Kubernetes paragraph, "context
+  engineering" for "give agents the structured context". "5+ years" is a five-year minimum.
+
 ## Decisions (2026-11-29)
 
 Decided before labeling started. Where a decision differs from what the v1 prompt does
