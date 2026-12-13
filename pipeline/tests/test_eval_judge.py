@@ -162,9 +162,10 @@ def test_inconsistent_outputs_are_rejected(out: JudgeOutput, problem: str) -> No
 
 def test_judge_note_returns_a_verdict() -> None:
     provider = FakeProvider([llm_result(parsed=output(True, []))])
-    out = judge_note(provider, load_prompt(PROMPT_NAME), note())
+    prompt = load_prompt(PROMPT_NAME)
+    out = judge_note(provider, prompt, note())
     assert out.verdict is not None
-    assert out.verdict.key == "judge_why.v1:3:11"
+    assert out.verdict.key == f"judge_why.v{prompt.version}:3:11"
     assert out.verdict.faithful is True
     assert out.verdict.llm_run_id is None
     assert out.verdict.content_hash == "hash-1"
@@ -202,7 +203,8 @@ def test_run_judge_skips_judged_notes_and_respects_the_limit(tmp_path: Path) -> 
     )
     second = run_judge(provider, prompt, notes, verdicts_path=path)
     assert (second.judged, second.already, second.failed) == (1, 1, {"invalid": 1})
-    assert sorted(read_verdicts(path)) == ["judge_why.v1:3:1", "judge_why.v1:3:2"]
+    v = f"judge_why.v{prompt.version}"
+    assert sorted(read_verdicts(path)) == [f"{v}:3:1", f"{v}:3:2"]
 
 
 # --- kappa and calibration -------------------------------------------------------------

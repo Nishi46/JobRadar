@@ -16,6 +16,22 @@ Every non-obvious technical choice: a library, a schema shape, a metric, a thres
 
 ---
 
+## D-050 · 2026-12-13 · judge_why v2 applies LABELING J1–J4; perfect agreement on the 60 notes, but not yet trusted to gate
+
+**Context:** judge_why v1 fell below the kappa bar (D-049); all its false flags were stricter wording calls than my rules J1–J4.
+**Change:** v2 = v1 with the "stronger claim" rule extended (calling a required skill "a plus"; calling an individual-contributor role a people-management role) and three new rules: paraphrase that keeps the meaning is supported; "N+ years" states an N-year minimum; with no level named, a level that follows from the stated years (LABELING's 2–4 → mid, 5–7 → senior, 8+ → staff) is supported. Examples deliberately not taken from the 60 calibration notes. Same model (claude-sonnet-5-5) and effort. Two tests in `test_eval_judge.py` now derive the verdict key's version from the loaded prompt instead of hardcoding v1.
+**Result (same 60 notes, runs 98/108/110):**
+- v2 first pass: kappa 0.792 [0.000, 1.000], 1 disagreement. v1's two false flags J1/J4 were meant to remove ("mid-level" from years, "five-year minimum") both passed. The disagreement was a claim nobody had checked: note 108:569 calls the job "a platform role", while the cited text describes an AI Engineer building agent tools and runtime. I judged that claim unfaithful and relabeled 108:569.
+- After that relabel (labels: 57 faithful, 3 unfaithful): **v2 kappa 1.000, raw agreement 1.000**; v1 on the same labels: kappa 0.733 [0.000, 1.000], raw 0.967, 2 false flags. The [1.000, 1.000] interval is the bootstrap collapsing on perfect agreement, not certainty.
+- Spend: v2 judging $0.1368.
+**Decision:** Keep v2 as the judge prompt. Do **not** let it gate anything yet, although the tool's point-value check says it may.
+**Why not trusted yet:**
+- *Fitted to the test:* v2's rules were written from these same 60 notes, and there is no separate judge test set.
+- *Labels moved toward the judge:* 2 of the 3 unfaithful labels (98:4690 and 108:569) were decided after I had seen the judge's reasons. That is the opposite of blind calibration, and it inflates agreement.
+- *Self-agreement:* about 48 labels are a Claude subagent's, and the judge is Claude.
+- *Only 3 negatives:* one note flipping moves kappa by roughly 0.2–0.4.
+**To trust it:** new notes the judge rules were not written from (fresh match runs or another profile); at least 20 labeled by me blind, before seeing any verdicts; deliberately unfaithful notes (one claim changed) so there are enough negatives. Then rejudge with v2 unchanged and require the kappa interval, not only the point value, to clear 0.6.
+
 ## D-049 · 2026-12-13 · First judge calibration: judge_why v1 does not meet the kappa bar (self-agreement labels)
 
 **Context:** DESIGN §6 lets the LLM judge (judge_why v1, claude-sonnet-5-5) gate anything only once Cohen's kappa with hand labels is ≥ 0.6. Notes: 60 why-notes from match runs 98 and 108 (profile `me`, 2026-11-25) and 110 (a new synthetic profile `synth-ml`, 2026-12-13), 60 distinct postings. Run 109 (a rerun of `me` on the same 20 postings as 108) was judged but not labeled.
