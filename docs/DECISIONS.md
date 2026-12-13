@@ -16,6 +16,22 @@ Every non-obvious technical choice: a library, a schema shape, a metric, a thres
 
 ---
 
+## D-048 · 2026-12-13 · First holdout run: v1 vs v5, paired on the 40 holdout postings
+
+**Context:** v2–v5 were written against the 160 dev labels only. The 40 holdout postings were labeled blind by a separate Claude subagent (`labeler = "claude-subagent"`, no prefill). It read only LABELING.md, SKILLS.md, the label schema and tool, the manifest and the snapshots; no prompts, reports, cache, model outputs or dev labels. 14 of 40 labels have unsure fields (15 fields, mostly track). Question: do the dev gains of v5 over v1 hold on postings no prompt was fitted to?
+**Options considered:** Label the holdout myself (cleanest, slowest); a separate Claude labeler (fast, keeps the holdout away from the prompt work, but same-family bias); label half myself.
+**Decision:** Separate subagent labeler, results read as an optimistic bound on skills and track. One run each of v1 and v5 on holdout; aggregates only, no per-posting outputs read.
+**Result (holdout, paired v5 − v1, n=40, 95% bootstrap CI):**
+- Clearly better: seniority_accuracy 0.868 → 1.000, +0.132 [+0.027, +0.250]; remote_accuracy 0.897 → 1.000, +0.103 [+0.025, +0.205].
+- Not clear (interval touches or spans 0): required_skill_recall 0.656 → 0.721, +0.066 [−0.017, +0.137]; preferred_skill_recall +0.123 [−0.019, +0.255]; track_jaccard +0.097 [+0.000, +0.221]; salary precision and recall +0.062 [+0.000, +0.222]; visa +0.025 [+0.000, +0.075]; required_skill_precision −0.021 [−0.088, +0.049]; locations +0.008.
+- Same direction as dev on every main metric, and no metric got worse. The required-skill-recall gain is about half the dev one (v1→v4 on dev: +0.138 [+0.084, +0.197]) and not clear at n=40. v5 on holdout: required recall 0.721 [0.641, 0.797] and precision 0.830 [0.750, 0.898], both under target on the point value, but both intervals include the target.
+- Spend: v5 $0.0382, v1 $0.0299.
+**Caveats:**
+- *Same-family labels:* on dev, Claude-made labels agreed with the Haiku extractor about 0.1 more on required skills and track (D-042 follow-up). The holdout skills and track numbers are likely optimistic.
+- *Unsure fields are unscored:* the hardest postings drop out of the metrics they're unsure on (track is scored on 31, seniority on 38). The 1.000s describe the easier cases only.
+- *Collapsed intervals:* n is small and v5 is all-correct on several fields, so the bootstrap intervals collapse to 0 at one end (e.g. [+0.000, …]). Read those as "not shown", not as a lower bound of exactly 0.
+- *Holdout is now spent for v5:* don't tune prompts against these numbers. The labeling agent's list of rule gaps came from holdout postings; any new LABELING rule must be justified from dev and applied to both splits.
+
 ## D-047 · 2026-12-10 · extract_posting v5: skip pay with no currency (LABELING decision 18)
 
 **Context:** v4 turned the Black Forest Labs pay line "Compensation : 172K-220K base + equity" (job in Freiburg/Zurich, no symbol or code) into two USD ranges, the only invented salary on dev (invented_salary_rate 0.011, target 0).
