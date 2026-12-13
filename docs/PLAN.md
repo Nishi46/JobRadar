@@ -146,7 +146,7 @@ Make quality a number that can block a release. This is the milestone interviewe
 
 **Build: extraction evals**
 
-- [ ] Golden set of about 200 postings, split by track, stage and ATS, labeled by you with a small Streamlit labeling tool; keep 20% as an untouched holdout (code built 2026-11-29; needs labels). Sampled: 200 postings (160 dev / 40 holdout) from 103 companies (redrawn without internships, D-033), D-025; labeling tool `make label`, D-024
+- [x] Golden set of about 200 postings, split by track, stage and ATS, labeled by you with a small Streamlit labeling tool; keep 20% as an untouched holdout (code built 2026-11-29). Done 2026-12-13: all 200 labeled. Dev (160): by me, 20 blind then the rest from Opus pre-labels (D-042), with fixes to the blind 20 (D-045). Holdout (40): labeled blind by a separate Claude subagent, not by me, so its skills and track scores are likely optimistic (D-048); first holdout run v1 vs v5 in D-048. Sampled: 200 postings (160 dev / 40 holdout) from 103 companies (redrawn without internships, D-033), D-025; labeling tool `make label`, D-024
 - [x] Automatic labels: wherever the ATS publishes structured pay, location or remote status, use it as ground truth for those fields. Pay is independent truth; remote is a hint and only Remote/Hybrid are labeled; location isn't auto-labeled (D-026). 91 golden items have an auto label
 - [x] Field-level metrics: exact match for seniority, track and remote policy; salary within tolerance; precision and recall for required and preferred skills (`evals/metrics.py`, D-027)
 - [x] Code checks on every output: schema valid, evidence IDs exist, salary numbers appear in the cited text, no skills outside the taxonomy (M2's `validate.py`; the eval runs the same `extract_core`, D-029)
