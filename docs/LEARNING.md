@@ -19,6 +19,31 @@ One entry per work session, newest first. Claude appends an entry when you say "
 
 <!-- Entries go below this line, newest first -->
 
+## 2026-12-14 · M3 · Hourly ingest runs, $0.59 catch-up extraction, planted negatives for the judge
+
+**Built:** Fixed the launchd agent, which still pointed at the old repo path; hourly ingest now runs. Removed the dead `liberate` board; it's disabled, not deleted. Added `make extract NEW=1` (D-051): it extracted the 695 never-extracted postings for $0.59 instead of re-extracting all 5,363 for about $4.60. Added `make plant` (D-052): gpt-6.2-sol changes one claim about the job in a real why-note, and the plant is mixed blind into the label queue in place of its original. Ran match runs 111/112, planted 12 notes, had a Claude subagent label all 40 notes, judged them with judge_why v2, and added LABELING J5 for "research" claims (D-053). Session spend about $0.79.
+**Learned:**
+- *The cheapest model isn't the biggest saving; not doing the work is.* Haiku was already the cheapest model. Skipping postings that already had facts cut the cost 8x. The price is mixed v1/v5 facts, which D-051 records.
+- *Negatives make kappa meaningful.* With 3 unfaithful notes in 60, one flip moved kappa by 0.2–0.4. Plants supply negatives cheaply. But one clean edit is easier to catch than a real mistake, so report kappa on real notes separately: 0.946 on all 40 vs 0.781 [0.000, 1.000] on the 28 real ones.
+- *Plants need to be built so they're guaranteed one edit.* The model returns a span and a replacement, and code applies it only when the span occurs exactly once. Showing a plant next to its original would give it away, so the label queue swaps them.
+- *Fresh runs aren't automatically fresh data.* Unchanged profiles brought back 31 of the 40 postings from the earlier calibration set.
+- *Writing a general rule beats ruling on one note.* J5 changed only 112:3222, but now every "research" claim is judged the same way.
+**Mistakes:**
+- I chose subagent labels over my own blind ones. That's fast, but it repeats D-050's self-agreement problem, so the judge still can't gate anything.
+- J5 was written after seeing the judge's reason, so it's fitted toward the judge, like J1–J4.
+**Predictions vs. reality:**
+| | Predicted | Got |
+|---|---|---|
+| Kappa | 0.7 | 0.890 [0.717, 1.000]; 0.946 after J5 |
+| Plants caught by the judge | 10 of 12 | 12 of 12 |
+| Interval below 0.6 | yes | no |
+I underestimated how easy clean planted edits are to catch.
+**Open questions:**
+- The judge's one remaining error (112:1942) treats a fit statement as a job claim, which the prompt already forbids. Is that noise, or a pattern worth a v3?
+- How many real negatives does the real-notes interval need before it means anything?
+- When do the v1-extracted postings need re-extracting?
+**Interview story candidate?** yes: planting negatives to calibrate an LLM judge, and why kappa on the plants alone overstates trust.
+
 ## 2026-11-29 · M3 · Eval harness: code complete, golden set drawn, no labels yet
 
 **Mode:** Delegate (I asked for it; parallel agents built against one written spec: sampling + auto labels, labeling tool + `LABELING.md`, metrics + bootstrap, runner + gate + error analysis, matching eval + judge). CLAUDE.md lists all of M3's metrics, calibration, intervals, thresholds and error analysis as Teach areas, so the walkthrough below is not optional.
