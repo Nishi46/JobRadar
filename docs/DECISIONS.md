@@ -16,6 +16,64 @@ Every non-obvious technical choice: a library, a schema shape, a metric, a thres
 
 ---
 
+## D-057 · 2026-12-14 · Web: Server Actions re-validated with Zod, evidence via URL fragments, skill names from /market/skills, tokens in globals.css
+
+**Context:** The first real M4 pages (profile, feed, posting, market) in `web/`. Built by a Claude agent at my request (Delegate).
+**Decision:**
+- *Mutations* are Server Actions with typed payloads, re-checked with Zod on the server (`lib/profile-form.ts`). Server Actions are public POST endpoints, so the server must re-validate. Forms are controlled, so a 502 doesn't wipe the pasted resume. Not chosen: `<form action>` with FormData, or route handlers.
+- *Evidence highlighting* uses `#para-N` links and CSS `:target`: no client JavaScript, keyboard-friendly, shareable. Not chosen: hover or click state in a client component.
+- *Skill display names* come from `GET /market/skills`, so there's no second copy of the taxonomy and no new route. Cost: a skill with no postings has no name, and the editor marks it "(not seen in postings)". Not chosen: duplicating the taxonomy, or adding `GET /taxonomy/skills`.
+- *Design tokens* live in `web/src/app/globals.css` (`@theme`). Every text pair has at least 6.2:1 contrast, and yellow is reserved for evidence.
+- *Identity* is set in one function, `authHeaders()` in `lib/api/client.ts`. Today it sends `X-Dev-Profile` from the server-only `JOBRADAR_DEV_PROFILE`; session cookies (D-055) replace it there.
+**Revisit if:**
+- The site must work without JavaScript (Server Actions).
+- Several paragraphs need highlighting at once (`:target`).
+- Users are confused by skills with no name (add a taxonomy endpoint).
+**Known gaps:** a missing posting renders the not-found page with HTTP 200, because streaming starts before the 404 is known. The forms' Server Actions haven't been exercised against the real backend. Vitest needs Node 22 (`.nvmrc`); the shell's default Node 20 crashes it.
+
+## D-056 · 2026-12-14 · Market skill counts per posting; resume upload failures are 502; 422s never echo input
+
+**Context:** M4 adds `GET /market/skills` and `POST /me/profile/resume` (D-054). Built by a Claude agent at my request (Delegate).
+**Options considered:**
+- Market counting: distinct postings per list, mentions, or only facts matching the current text (as matching does). Compute per request, or a precomputed table.
+- Extraction failure status: 502 (upstream fault, retryable) or 422 (blames the input).
+- Validation errors: FastAPI's default 422 (echoes each bad field's `input`) or a handler that drops it.
+**Decision:**
+- Market counts distinct open postings with `ok` facts, per list (required, preferred), in one SQL statement on each request. A skill in both lists of one posting counts in both columns, and facts from an older text of a still-open posting count.
+- Extraction failure returns 502 with a fixed message, and no model output ever reaches the response. The server answers 503 when it has no LLM key.
+- An app-wide 422 handler removes `input` and `ctx` from validation errors.
+**Why:**
+- Postings answer "how many jobs ask for X", and an older extraction is still a fair estimate of demand. At this data size a query per request is cheap.
+- A too-long resume or a bad sign-in email would otherwise come back inside the 422.
+**Revisit if:** the market query gets slow (precompute weekly, as PLAN says), or the stale-facts share grows (D-051). A per-user limit on the paid resume call is M5.
+
+## D-055 · 2026-12-14 · Magic-link sign-in: hashed single-use links, fixed 30-day sessions, generated handles, no account enumeration
+
+**Context:** D-054 needs sign-in to create profiles. Built by a Claude agent at my request (Delegate). Code: `auth.py`, `email.py`, `api/auth_routes.py`, migration 0008.
+**Options considered:**
+- Sessions: signed JWTs (can't be revoked without a deny list) or opaque random tokens in a table.
+- Token storage: bcrypt or argon2 (pointless when the token has 256 random bits) or sha256.
+- Session lifetime: sliding (a stolen token can be kept alive forever) or fixed.
+- Profile `name` for sign-ups: the email (personal data in the CLI, `X-Dev-Profile`, responses and logs) or a generated handle.
+- Rate-limited magic-link requests: a silent 202 or a 429.
+**Decision:**
+- Links: `secrets.token_urlsafe(32)`, only the sha256 stored, single use, 15 minutes. At most 5 per address per 15 minutes.
+- Sessions: 30 days, fixed, revocable.
+- First sign-in creates an empty profile named `user-<12 hex>`, with the email in its own unique column.
+- `POST /auth/magic-link` answers the same 202 for known and unknown addresses, and 429 past the limit (the limit doesn't depend on whether a profile exists, so it reveals nothing).
+- In production, session mode refuses to start without the Resend backend and an https web URL.
+**Why:** A database leak yields no usable tokens. Sign-out really revokes. Expiry is judged on one clock (Postgres `now()`). Production config failures are caught at startup, like D-039.
+**Not done (M5):** a per-IP limit (today anyone can make us email many addresses), cleanup of old `auth_tokens` rows (they hold emails), "sign out everywhere". Resend's request shape was checked against its docs but never called.
+
+## D-054 · 2026-12-14 · First sign-in creates the profile; a resume upload saves its facts immediately
+
+**Context:** Every API route identifies the caller by an existing profile (D-039), so "create a profile from a resume" depends on how sign-up works.
+**Options considered:**
+- Identity: the first magic-link sign-in creates an empty profile tied to the email (one table, and `/me` always resolves); or a separate `accounts` table with a profile created later (fits several profiles per person, but more schema and auth work).
+- Save flow: extract and save immediately, then the user edits with `PATCH /me/profile` (one paid call, and a refresh can't lose the draft); or return an unsaved draft the client sends back (nothing stored until confirmed, but a refresh loses it and the resume is sent twice).
+**Decision:** The first sign-in creates the profile. `POST /me/profile/resume` extracts into the caller's profile with `profiles.extract_into_profile()`, which checks the profile exists before the paid call. It replaces the facts whole, keeps the filters, stores the resume (forgettable, as before) and records the run against the profile even when it fails.
+**Why:** It's the simplest identity model that keeps the D-039 auth seam unchanged, and the user picked it. The cost is that a re-upload erases skill edits, so the web page warns before replacing an existing resume.
+
 ## D-053 · 2026-12-14 · LABELING J5: when a "research" claim about a job is supported
 
 **Context:** The judge flagged 2 notes in runs 111/112 that the subagent labeled faithful (D-052). One, 112:1942, is a judge scope error: it read "your cloud experience aligns with the preferred MLOps background" (fit, out of scope) as a job claim. The other, 112:3222, calls a Reducto Machine Learning Engineer job "the research work". The rules didn't settle it: J2 points to `no`, while decision 3 (training models counts as research) points to `yes`.

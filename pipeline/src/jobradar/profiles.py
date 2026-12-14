@@ -96,6 +96,15 @@ _UPDATE = """
     WHERE name = %(name)s
 """
 
+# A new resume replaces the facts whole, edited ones included: the user reviews the fresh
+# draft and edits again (PATCH /me/profile). Filters are the user's and stay.
+_REPLACE_FROM_RESUME = """
+    UPDATE profiles SET resume_text = %(resume_text)s, facts = %(facts)s, updated_at = now()
+    WHERE id = %(id)s
+"""
+
+_EXISTS = "SELECT 1 FROM profiles WHERE id = %s"
+
 _FORGET_RESUME = "UPDATE profiles SET resume_text = NULL, updated_at = now() WHERE name = %s"
 
 # The extraction run is recorded before the profile exists (it must be recorded even
@@ -135,7 +144,11 @@ def clean_extracted(facts: ProfileFacts) -> ProfileFacts:
 
 
 def _extract(
-    provider: Provider, resume_text: str, conn: psycopg.Connection[Any] | None
+    provider: Provider,
+    resume_text: str,
+    conn: psycopg.Connection[Any] | None,
+    *,
+    profile_id: int | None = None,
 ) -> tuple[ProfileFacts, int | None]:
     """Run the extraction call. With `conn`, record it in llm_runs (also on failure: a
     failed call still cost money). Returns the cleaned facts and the llm_runs id."""
@@ -157,7 +170,11 @@ def _extract(
         result = provider.complete(call, ProfileFacts)
         span.set_result(result)
 
-    run_id = record_run(conn, call, result, trace_id=span.trace_id) if conn is not None else None
+    run_id = (
+        record_run(conn, call, result, profile_id=profile_id, trace_id=span.trace_id)
+        if conn is not None
+        else None
+    )
 
     if result.outcome != "ok" or result.parsed is None:
         # safe_error is the redacted error llm_runs stores for sensitive calls; the raw
@@ -191,6 +208,25 @@ def extract_and_create(
         if run_id is not None:
             conn.execute(_LINK_RUN, (profile_id, run_id))
     return profile_id
+
+
+def extract_into_profile(
+    conn: psycopg.Connection[Any], provider: Provider, profile_id: int, resume_text: str
+) -> ProfileFacts:
+    """Extract facts from a new resume into an existing profile (the signed-in user's).
+    Checks the profile exists before the paid call. The run is recorded against the
+    profile even when it fails; on failure the stored facts and resume are untouched."""
+    if conn.execute(_EXISTS, (profile_id,)).fetchone() is None:
+        raise ProfileNotFoundError(f"no profile with id {profile_id}")
+    facts, _ = _extract(provider, resume_text, conn, profile_id=profile_id)
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            _REPLACE_FROM_RESUME,
+            {"id": profile_id, "resume_text": resume_text, "facts": Jsonb(facts.model_dump())},
+        )
+        if cur.rowcount == 0:  # deleted while the model was running
+            raise ProfileNotFoundError(f"no profile with id {profile_id}")
+    return facts
 
 
 # --- table access --------------------------------------------------------------------

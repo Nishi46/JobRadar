@@ -1,4 +1,4 @@
-"""The FastAPI app: profile, match feed, posting detail and feedback (PLAN M4).
+"""The FastAPI app: profile, match feed, posting detail, feedback and market stats (PLAN M4).
 
 Run it with `make api` (uvicorn with reload, dev auth on). `create_app()` builds a
 fresh app from settings, so tests can build one per test with their own settings and
@@ -21,22 +21,29 @@ never returned (`has_resume` only), and the profile is identified by the auth se
 import logging
 from typing import Annotated, Any
 
-from fastapi import FastAPI, HTTPException, Query, Response, status
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from psycopg.rows import dict_row
 from pydantic import ValidationError
 
+from jobradar.api.auth_routes import router as auth_router
 from jobradar.api.deps import DEV_PROFILE_HEADER, Conn, Me, Settings
 from jobradar.api.schemas import (
     FeedItem,
     FeedOut,
     Health,
+    MarketSkillsOut,
     MatchContext,
     MatchRunOut,
     Paragraph,
     PostingDetail,
     ProfileOut,
     ProfileUpdate,
+    ResumeUpload,
+    SkillCount,
 )
 from jobradar.facts import PostingFacts, SalaryRange
 from jobradar.feedback import (
@@ -50,9 +57,19 @@ from jobradar.feedback import (
     current_relevance,
     record_feedback,
 )
+from jobradar.llm.base import Provider
+from jobradar.llm.registry import MissingAPIKeyError, get_provider
 from jobradar.match import cited_ids, feed
-from jobradar.profiles import ProfileNotFoundError, update_profile
+from jobradar.profiles import PROMPT_NAME as PROFILE_PROMPT
+from jobradar.profiles import (
+    ProfileExtractionError,
+    ProfileNotFoundError,
+    extract_into_profile,
+    update_profile,
+)
+from jobradar.prompts import load_prompt
 from jobradar.render import HEADER_PARAGRAPH_ID, ats_hints_from_raw, header_paragraph
+from jobradar.taxonomy import SKILLS
 
 log = logging.getLogger(__name__)
 
@@ -100,6 +117,61 @@ _MATCH_CONTEXT = """
     JOIN match_runs r ON r.id = m.match_run_id
     WHERE m.match_run_id = %s AND r.profile_id = %s AND m.posting_id = %s
 """
+
+
+# Skill demand over the open market: one row per taxonomy code, counting *postings*
+# (DISTINCT, so a code cited twice in one list counts once). Codes outside the taxonomy
+# are left out by `= ANY(codes)`; validate.py rejects them at extraction, so that only
+# matters for rows stored before a taxonomy change. The total rides on every row and
+# the LEFT JOIN keeps one row when nothing is cited, so one statement (one snapshot)
+# answers both and the counts can't disagree with the total.
+_MARKET_SKILLS = """
+    WITH base AS (
+        SELECT p.id, f.facts
+        FROM postings p
+        JOIN posting_facts f ON f.posting_id = p.id
+        WHERE p.status = 'open' AND f.status = 'ok'
+    ),
+    cites AS (
+        SELECT b.id, 'required' AS list, s->>'code' AS code
+        FROM base b, jsonb_array_elements(b.facts->'required_skills') s
+        UNION ALL
+        SELECT b.id, 'preferred', s->>'code'
+        FROM base b, jsonb_array_elements(b.facts->'preferred_skills') s
+    ),
+    counts AS (
+        SELECT code,
+               count(DISTINCT id) FILTER (WHERE list = 'required')  AS required,
+               count(DISTINCT id) FILTER (WHERE list = 'preferred') AS preferred
+        FROM cites
+        WHERE code = ANY(%(codes)s)
+        GROUP BY code
+    )
+    SELECT (SELECT count(*) FROM base) AS total, c.code, c.required, c.preferred
+    FROM (SELECT 1) AS one
+    LEFT JOIN counts c ON true
+    ORDER BY c.required + c.preferred DESC, c.code
+"""
+
+_EXTRACTION_FAILED = "resume extraction failed, try again"
+
+
+# --- dependencies --------------------------------------------------------------------
+
+
+def get_profile_provider() -> Provider:
+    """The provider the profile-extraction prompt names. A dependency so tests swap in
+    a fake (no paid calls in tests); get_provider caches the real client."""
+    try:
+        return get_provider(load_prompt(PROFILE_PROMPT).provider)
+    except MissingAPIKeyError as e:
+        # A server without the key can still serve everything else; say so plainly.
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "resume extraction is not configured"
+        ) from e
+
+
+ProfileProvider = Annotated[Provider, Depends(get_profile_provider)]
 
 
 # --- helpers -------------------------------------------------------------------------
@@ -173,8 +245,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             CORSMiddleware,
             allow_origins=list(settings.cors_origins),
             allow_methods=["GET", "POST", "PATCH"],
-            allow_headers=["Content-Type", DEV_PROFILE_HEADER],
+            allow_headers=["Content-Type", "Authorization", DEV_PROFILE_HEADER],
         )
+    app.include_router(auth_router)
+
+    @app.exception_handler(RequestValidationError)
+    def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+        # FastAPI's default 422 echoes each bad field's `input`, which for a resume
+        # upload or a sign-in email is personal data. Keep where and why, drop what.
+        errors = [{k: v for k, v in e.items() if k not in ("input", "ctx")} for e in exc.errors()]
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            content={"detail": jsonable_encoder(errors)},
+        )
+
     if settings.auth_mode == "dev_header":
         log.warning("dev auth is ON (%s header): never expose this server", DEV_PROFILE_HEADER)
 
@@ -203,6 +287,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except ValueError as e:
             # Unknown skill codes: rejected, not cleaned (profiles._check_skills).
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(e)) from e
+        return get_my_profile(conn, me)
+
+    @app.post(
+        "/me/profile/resume",
+        responses={
+            502: {"description": "The model returned no usable facts; nothing was changed"},
+            503: {"description": "No LLM API key configured on this server"},
+        },
+    )
+    def upload_my_resume(
+        body: ResumeUpload, conn: Conn, me: Me, provider: ProfileProvider
+    ) -> ProfileOut:
+        # `me` comes before `provider` so an unauthenticated caller gets 401, not 503.
+        # A paid call: the new facts replace the stored ones whole (user edits too);
+        # filters stay. Nothing here logs the resume or the facts.
+        try:
+            extract_into_profile(conn, provider, me.id, body.resume_text)
+        except ProfileNotFoundError as e:
+            raise _not_found("profile") from e
+        except ProfileExtractionError as e:
+            # The message names the outcome only (profiles.ProfileExtractionError), but
+            # the client gets a fixed sentence regardless: model output never leaves.
+            log.warning("profile %s: resume extraction failed: %s", me.id, e)
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, _EXTRACTION_FAILED) from e
         return get_my_profile(conn, me)
 
     # --- feed ------------------------------------------------------------------------
@@ -305,6 +413,28 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if ctx is not None
             else None,
             my_feedback=current_relevance(conn, me.id, [posting_id]).get(posting_id),
+        )
+
+    # --- market ----------------------------------------------------------------------
+
+    @app.get("/market/skills")
+    def get_market_skills(conn: Conn, me: Me) -> MarketSkillsOut:
+        # `me` is unused beyond auth: the counts aren't personal, but like postings they
+        # are derived from employer content, so only signed-in callers get them.
+        with conn.cursor(row_factory=dict_row) as cur:
+            rows = cur.execute(_MARKET_SKILLS, {"codes": sorted(SKILLS)}).fetchall()
+        return MarketSkillsOut(
+            total_postings=rows[0]["total"],
+            skills=[
+                SkillCount(
+                    code=r["code"],
+                    name=SKILLS[r["code"]],
+                    required=r["required"],
+                    preferred=r["preferred"],
+                )
+                for r in rows
+                if r["code"] is not None  # the LEFT JOIN's empty row
+            ],
         )
 
     # --- feedback --------------------------------------------------------------------

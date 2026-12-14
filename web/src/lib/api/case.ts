@@ -1,4 +1,4 @@
-// The one place JSON keys change case (D-042): the API speaks snake_case (Python), the
+// The one place JSON keys change case (D-041): the API speaks snake_case (Python), the
 // TypeScript side is camelCase. client.ts calls these on every request body and response;
 // nothing else in web/ should convert keys.
 //

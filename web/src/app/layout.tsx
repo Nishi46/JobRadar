@@ -1,35 +1,39 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import type { ReactNode } from "react";
+
+import { NavLinks } from "@/components/nav-links";
 
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "AI Job Radar",
+  title: { default: "AI Job Radar", template: "%s · AI Job Radar" },
   description: "AI engineering roles at startups, ranked against your profile.",
 };
-
-const NAV = [
-  { href: "/", label: "Feed" },
-  { href: "/market", label: "Market" },
-  { href: "/profile", label: "Profile" },
-] as const;
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body className="bg-white text-gray-900 antialiased">
-        <header className="border-b border-gray-200">
-          <nav className="mx-auto flex max-w-3xl items-center gap-6 px-4 py-3">
-            <span className="font-semibold">AI Job Radar</span>
-            {NAV.map((item) => (
-              <Link key={item.href} href={item.href} className="text-sm hover:underline">
-                {item.label}
-              </Link>
-            ))}
+      <body className="min-h-screen bg-paper font-sans text-ink antialiased">
+        <a
+          href="#main"
+          className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-10 focus:rounded-control focus:bg-surface focus:px-3 focus:py-2"
+        >
+          Skip to content
+        </a>
+        <header className="border-b border-line bg-surface">
+          <nav
+            aria-label="Main"
+            className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-2"
+          >
+            <span className="font-display text-lg">
+              AI Job <span className="text-accent">Radar</span>
+            </span>
+            <NavLinks />
           </nav>
         </header>
-        <main className="mx-auto max-w-3xl px-4 py-6">{children}</main>
+        <main id="main" tabIndex={-1} className="mx-auto max-w-5xl px-4 py-6 sm:py-10">
+          {children}
+        </main>
       </body>
     </html>
   );

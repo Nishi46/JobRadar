@@ -1,51 +1,59 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
-import { EmptyState } from "@/components/states";
-import { getPosting } from "@/lib/api/client";
+import { ExternalLink } from "@/components/external-link";
+import { MatchSummary, PostingEvidence } from "@/components/posting-evidence";
+import { SignedOutState } from "@/components/states";
+import { getPosting, getSkillNames, SIGNED_OUT, unlessSignedOut } from "@/lib/api/client";
+import { formatDate } from "@/lib/format";
+
+export const metadata: Metadata = { title: "Posting" };
 
 type Params = Promise<{ id: string }>;
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
-export default async function PostingPage({ params }: { params: Params }) {
+function positiveInt(value: unknown): number | undefined {
+  if (typeof value !== "string" || !/^\d+$/.test(value)) return undefined;
+  const n = Number(value);
+  return Number.isSafeInteger(n) ? n : undefined;
+}
+
+export default async function PostingPage({
+  params,
+  searchParams,
+}: {
+  params: Params;
+  searchParams: SearchParams;
+}) {
   const { id } = await params;
-  const postingId = Number(id);
-  if (!Number.isInteger(postingId) || postingId <= 0) notFound();
+  const { match_run_id: matchRunParam } = await searchParams;
+  const postingId = positiveInt(id);
+  if (postingId === undefined) notFound();
+  const matchRunId = positiveInt(matchRunParam);
 
-  const posting = await getPosting(postingId);
+  const [posting, skillNames] = await Promise.all([
+    unlessSignedOut(getPosting(postingId, matchRunId)),
+    getSkillNames(),
+  ]);
+  if (posting === SIGNED_OUT) return <SignedOutState />;
   if (posting === null) notFound();
 
   return (
-    <article>
-      <h1 className="text-xl font-semibold">{posting.title}</h1>
-      <p className="text-sm text-gray-600">
-        {posting.company} · {posting.status} ·{" "}
-        <a href={posting.url} target="_blank" rel="noopener noreferrer" className="underline">
-          original posting
-        </a>
-      </p>
-      {posting.facts === null ? (
-        <div className="mt-4">
-          <EmptyState title="Not extracted yet">
-            This posting has no extracted fields yet. They appear after the next{" "}
-            <code>make extract</code>.
-          </EmptyState>
-        </div>
-      ) : (
-        // Placeholder: evidence-paragraph highlighting arrives with the posting page in M4.
-        <dl className="mt-4 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
-          <dt className="text-gray-500">Track</dt>
-          <dd>{posting.facts.tracks.join(", ")}</dd>
-          <dt className="text-gray-500">Seniority</dt>
-          <dd>{posting.facts.seniority}</dd>
-          <dt className="text-gray-500">Remote</dt>
-          <dd>{posting.facts.remotePolicy}</dd>
-          <dt className="text-gray-500">Locations</dt>
-          <dd>{posting.facts.locations.join(", ") || "—"}</dd>
-          <dt className="text-gray-500">Required skills</dt>
-          <dd>{posting.facts.requiredSkills.join(", ") || "—"}</dd>
-          <dt className="text-gray-500">Preferred skills</dt>
-          <dd>{posting.facts.preferredSkills.join(", ") || "—"}</dd>
-        </dl>
-      )}
+    <article className="space-y-6">
+      <header>
+        <p className="text-sm text-muted">{posting.company}</p>
+        <h1 className="font-display text-2xl sm:text-3xl">{posting.title}</h1>
+        <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+          <span className="text-muted">
+            {posting.status === "closed" && posting.closedAt
+              ? `Closed ${formatDate(posting.closedAt)}`
+              : `First seen ${formatDate(posting.firstSeen)}`}
+          </span>
+          <ExternalLink href={posting.url}>Read the full posting</ExternalLink>
+        </p>
+      </header>
+      <MatchSummary posting={posting} skillNames={skillNames} />
+      <PostingEvidence posting={posting} skillNames={skillNames} />
     </article>
   );
 }

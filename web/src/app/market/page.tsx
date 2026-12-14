@@ -1,39 +1,25 @@
-import { EmptyState } from "@/components/states";
-import { getMarketSkills } from "@/lib/api/client";
+import type { Metadata } from "next";
 
-// Placeholder: a plain table of skill frequency. The chart and weekly refresh come in M4.
+import { SkillTable } from "@/components/skill-table";
+import { SignedOutState } from "@/components/states";
+import { getMarketSkills, SIGNED_OUT, unlessSignedOut } from "@/lib/api/client";
+import { formatCount } from "@/lib/format";
+
+export const metadata: Metadata = { title: "Market" };
+
 export default async function MarketPage() {
-  const market = await getMarketSkills();
-  if (market.skills.length === 0) {
-    return (
-      <EmptyState title="No market data yet">
-        Skill counts appear once postings have been extracted.
-      </EmptyState>
-    );
-  }
+  const market = await unlessSignedOut(getMarketSkills());
+  if (market === SIGNED_OUT) return <SignedOutState />;
   return (
     <>
-      <h1 className="mb-1 text-xl font-semibold">Skills in demand</h1>
-      <p className="mb-4 text-sm text-gray-500">
-        Across {market.totalPostings.toLocaleString("en-US")} open postings, as of{" "}
-        {market.asOf.slice(0, 10)} (UTC).
-      </p>
-      <table className="w-full text-left text-sm">
-        <thead>
-          <tr className="border-b">
-            <th className="py-1 font-medium">Skill</th>
-            <th className="py-1 text-right font-medium">Postings</th>
-          </tr>
-        </thead>
-        <tbody>
-          {market.skills.map((skill) => (
-            <tr key={skill.code} className="border-b border-gray-100">
-              <td className="py-1">{skill.code}</td>
-              <td className="py-1 text-right">{skill.count}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <header className="mb-6">
+        <h1 className="font-display text-2xl sm:text-3xl">Skills in demand</h1>
+        <p className="mt-1 max-w-prose text-sm text-muted">
+          How many of the {formatCount(market.totalPostings)} open postings we&apos;ve read list
+          each skill as required or preferred. A posting can do both, so the columns overlap.
+        </p>
+      </header>
+      <SkillTable market={market} />
     </>
   );
 }

@@ -12,8 +12,9 @@ without us republishing the employer's text (CLAUDE.md, DESIGN §7).
 """
 
 from datetime import datetime
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from jobradar.facts import PaySource, PostingFacts, SalaryRange
 from jobradar.feedback import FeedbackKind, PromptRef
@@ -52,6 +53,24 @@ class ProfileUpdate(_Strict):
         if self.facts is None and self.filters is None:
             raise ValueError("send `facts`, `filters` or both")
         return self
+
+
+# Far above any real resume (a long one is ~15k characters) and low enough that one
+# upload can't turn into an expensive prompt.
+MAX_RESUME_CHARS = 50_000
+
+
+class ResumeUpload(_Strict):
+    """A pasted resume. The facts it yields replace the stored ones whole."""
+
+    resume_text: Annotated[str, Field(max_length=MAX_RESUME_CHARS)]
+
+    @field_validator("resume_text")
+    @classmethod
+    def _not_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("resume_text is blank")
+        return v
 
 
 # --- feed ----------------------------------------------------------------------------
@@ -137,6 +156,23 @@ class PostingDetail(_Strict):
     evidence_paragraphs: list[Paragraph]
     match: MatchContext | None
     my_feedback: FeedbackKind | None
+
+
+# --- market --------------------------------------------------------------------------
+
+
+class SkillCount(_Strict):
+    code: str  # a taxonomy code (docs/SKILLS.md)
+    name: str  # the taxonomy's description of the code, e.g. "Python"
+    # Postings citing the code in that list. A posting citing it in both lists counts
+    # once in each, so required + preferred can exceed total_postings.
+    required: int
+    preferred: int
+
+
+class MarketSkillsOut(_Strict):
+    total_postings: int  # open postings with ok extracted facts
+    skills: list[SkillCount]  # by required + preferred, descending, then code
 
 
 class Health(_Strict):

@@ -7,6 +7,7 @@ whatever a route writes is rolled back with the test like any other DB test.
 
 import uuid
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -14,13 +15,34 @@ from fastapi.testclient import TestClient
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 
-from extract_fakes import PARAGRAPHS, Conn, scalar
-from feedback_fixtures import ATS_PAY, EXTRACT_PROMPT, RERANK_PROMPT, World, make_world
-from jobradar.api.app import create_app
+from extract_fakes import (
+    PARAGRAPHS,
+    Conn,
+    FakeProvider,
+    good_facts,
+    llm_result,
+    make_board,
+    make_posting,
+    scalar,
+)
+from feedback_fixtures import (
+    ATS_PAY,
+    EXTRACT_PROMPT,
+    RERANK_PROMPT,
+    SYNTHETIC_PROFILE,
+    World,
+    add_facts,
+    make_world,
+)
+from jobradar.api.app import create_app, get_profile_provider
 from jobradar.api.deps import DEV_PROFILE_HEADER, Settings, get_conn
-from jobradar.facts import TrackField
+from jobradar.facts import SkillCite, TrackField
+from jobradar.llm.base import Outcome
+from jobradar.profiles import MatchFilters, ProfileFacts, create_profile
 
 DEV = Settings(env="test", auth_mode="dev_header")
+# Invented (CLAUDE.md: never a real resume in tests).
+RESUME = (Path(__file__).parent / "fixtures" / "profile_synthetic.md").read_text()
 
 
 def client_for(db: Conn, settings: Settings = DEV) -> TestClient:
@@ -83,6 +105,7 @@ def test_without_auth_configured_every_user_route_is_401(db: Conn, world: World)
         for path in ("/me/profile", "/me/feed", f"/postings/{world.posting}"):
             assert c.get(path).status_code == 401
         assert c.post("/feedback", json=feedback_body(world)).status_code == 401
+        assert c.get("/market/skills").status_code == 401
         assert c.get("/docs").status_code == 404  # no interactive docs in production
 
 
@@ -299,3 +322,209 @@ def test_feedback_facts_refresh_does_not_rewrite_history(
     )
     row = scalar(db, "SELECT extraction_prompt_version FROM feedback WHERE id = %s", out["id"])
     assert row == EXTRACT_PROMPT[1]
+
+
+# --- resume upload -------------------------------------------------------------------
+
+# What the fake model "extracts": MADE_UP is not a taxonomy code and the duplicate PY
+# must go, so the stored facts show the route went through clean_extracted.
+EXTRACTED = ProfileFacts(
+    skills=["PY", "EVALS", "MADE_UP", "PY", "BACKEND"],
+    tracks=["platform"],
+    seniority="mid",
+    years_experience=5,
+)
+
+
+def use_provider(api: TestClient, provider: FakeProvider) -> None:
+    api.app.dependency_overrides[get_profile_provider] = lambda: provider  # type: ignore[attr-defined]
+
+
+def test_resume_upload_replaces_facts_and_keeps_filters(api: TestClient, world: World) -> None:
+    # The user's own edits: filters must survive the upload, facts must not.
+    api.patch("/me/profile", json={"filters": {"tracks": ["platform"], "min_pay_usd": 150000}})
+    provider = FakeProvider([llm_result("ok", EXTRACTED)])
+    use_provider(api, provider)
+
+    r = api.post("/me/profile/resume", json={"resume_text": RESUME})
+
+    assert r.status_code == 200
+    body = r.json()
+    assert body["facts"] == {
+        "skills": ["PY", "EVALS", "BACKEND"],
+        "tracks": ["platform"],
+        "seniority": "mid",
+        "years_experience": 5,
+    }
+    assert body["filters"]["tracks"] == ["platform"] and body["filters"]["min_pay_usd"] == 150000
+    assert body["has_resume"] is True and body["id"] == world.alice
+    assert RESUME not in r.text
+    assert body == api.get("/me/profile").json()  # the same shape as GET /me/profile
+    assert len(provider.calls) == 1 and provider.calls[0].sensitive
+
+
+def test_resume_upload_records_a_run_without_output(
+    db: Conn, api: TestClient, world: World
+) -> None:
+    use_provider(api, FakeProvider([llm_result("ok", EXTRACTED)]))
+    api.post("/me/profile/resume", json={"resume_text": RESUME})
+    runs = db.execute(
+        "SELECT profile_id, outcome, output FROM llm_runs WHERE purpose = 'extract_profile'"
+    ).fetchall()
+    assert runs == [(world.alice, "ok", None)]
+
+
+def test_bob_without_a_resume_gets_one(api: TestClient) -> None:
+    use_provider(api, FakeProvider([llm_result("ok", EXTRACTED)]))
+    r = api.post("/me/profile/resume", json={"resume_text": RESUME}, headers=as_bob(api))
+    assert r.status_code == 200
+    assert r.json()["name"] == "bob" and r.json()["has_resume"] is True
+
+
+@pytest.mark.parametrize(
+    "resume_text", ["", "   \n\t  ", "x" * 50_001], ids=["empty", "blank", "too-long"]
+)
+def test_resume_upload_rejects_blank_or_huge_text(api: TestClient, resume_text: str) -> None:
+    provider = FakeProvider([])  # any call would fail the test: nothing is paid for
+    use_provider(api, provider)
+    r = api.post("/me/profile/resume", json={"resume_text": resume_text})
+    assert r.status_code == 422
+    assert provider.calls == []
+
+
+def test_a_422_never_echoes_the_resume(api: TestClient) -> None:
+    use_provider(api, FakeProvider([]))
+    too_long = RESUME + "x" * 50_001
+    r = api.post("/me/profile/resume", json={"resume_text": too_long})
+    assert r.status_code == 422
+    assert RESUME[:40] not in r.text
+    assert all("input" not in e for e in r.json()["detail"])
+    assert r.json()["detail"][0]["loc"] == ["body", "resume_text"]
+
+
+def test_sign_in_routes_are_mounted(db: Conn, empty_tables: None) -> None:
+    # 401 (bad link) rather than 404 (no such route) proves create_app mounts them.
+    with client_for(db, Settings(env="test", auth_mode="session")) as c:
+        assert c.post("/auth/verify", json={"token": "not-a-real-token"}).status_code == 401
+
+
+def test_resume_upload_rejects_a_missing_field(api: TestClient) -> None:
+    use_provider(api, FakeProvider([]))
+    assert api.post("/me/profile/resume", json={}).status_code == 422
+    assert api.post("/me/profile/resume", json={"resume": RESUME}).status_code == 422
+
+
+def test_resume_at_the_limit_is_accepted(api: TestClient) -> None:
+    use_provider(api, FakeProvider([llm_result("ok", EXTRACTED)]))
+    r = api.post("/me/profile/resume", json={"resume_text": "x" * 50_000})
+    assert r.status_code == 200
+
+
+@pytest.mark.parametrize("outcome", ["refused", "truncated"])
+def test_failed_resume_extraction_is_502_and_changes_nothing(
+    db: Conn, api: TestClient, world: World, outcome: Outcome
+) -> None:
+    before = api.get("/me/profile").json()
+    # A truncated reply that echoes the resume: none of it may reach the response.
+    leaked = llm_result(outcome, None, raw_text=RESUME[:200], error="stopped early")
+    use_provider(api, FakeProvider([leaked]))
+
+    r = api.post("/me/profile/resume", json={"resume_text": RESUME})
+
+    assert r.status_code == 502
+    assert r.json() == {"detail": "resume extraction failed, try again"}
+    assert api.get("/me/profile").json() == before
+    stored = scalar(db, "SELECT resume_text FROM profiles WHERE id = %s", world.alice)
+    assert stored == "Synthetic resume."
+    # The failed (paid) call is still on record, against the profile.
+    runs = db.execute(
+        "SELECT profile_id, outcome FROM llm_runs WHERE purpose = 'extract_profile'"
+    ).fetchall()
+    assert runs == [(world.alice, outcome)]
+
+
+def test_resume_upload_needs_auth(db: Conn, world: World) -> None:
+    with client_for(db) as c:
+        provider = FakeProvider([])
+        c.app.dependency_overrides[get_profile_provider] = lambda: provider  # type: ignore[attr-defined]
+        r = c.post("/me/profile/resume", json={"resume_text": RESUME})
+        assert r.status_code == 401
+        assert provider.calls == []
+
+
+# --- market skills -------------------------------------------------------------------
+
+
+def test_market_skills_counts_open_postings_with_ok_facts(
+    db: Conn, api: TestClient, world: World
+) -> None:
+    # The world has two open postings with good_facts (required PY, RAG; preferred
+    # EVALS) and one whose extraction failed. Add one more open posting that repeats a
+    # code, cites PY in both lists and cites a code outside the taxonomy, and a closed
+    # posting that must not count at all.
+    board = make_board(db, token="other")
+    extra = make_posting(db, board, external_id="p4", content_hash="hash-p4")
+    add_facts(
+        db,
+        extra,
+        good_facts().model_copy(
+            update={
+                "required_skills": [
+                    SkillCite(code="PY", evidence=2),
+                    SkillCite(code="PY", evidence=3),
+                    SkillCite(code="DATA", evidence=2),
+                ],
+                "preferred_skills": [
+                    SkillCite(code="PY", evidence=6),
+                    SkillCite(code="NOT_A_SKILL", evidence=6),
+                ],
+            }
+        ),
+        content_hash="hash-p4",
+    )
+    closed = make_posting(db, board, external_id="p5", content_hash="hash-p5", status="closed")
+    add_facts(
+        db,
+        closed,
+        good_facts().model_copy(
+            update={"required_skills": [SkillCite(code="SERVING", evidence=2)]}
+        ),
+        content_hash="hash-p5",
+    )
+
+    r = api.get("/market/skills")
+
+    assert r.status_code == 200
+    assert r.json() == {
+        "total_postings": 3,
+        "skills": [
+            {"code": "PY", "name": "Python", "required": 3, "preferred": 1},
+            # EVALS and RAG tie at 2: code order breaks it.
+            {
+                "code": "EVALS",
+                "name": "Evals and quality measurement",
+                "required": 0,
+                "preferred": 2,
+            },
+            {
+                "code": "RAG",
+                "name": "RAG, retrieval, vector DBs, embeddings",
+                "required": 2,
+                "preferred": 0,
+            },
+            {
+                "code": "DATA",
+                "name": "SQL, data modeling, pipelines",
+                "required": 1,
+                "preferred": 0,
+            },
+        ],
+    }
+
+
+def test_market_skills_with_no_postings(db: Conn, empty_tables: None) -> None:
+    create_profile(db, "carol", SYNTHETIC_PROFILE, MatchFilters(), resume_text=None)
+    with client_for(db) as c:
+        r = c.get("/market/skills", headers={DEV_PROFILE_HEADER: "carol"})
+    assert r.status_code == 200
+    assert r.json() == {"total_postings": 0, "skills": []}

@@ -1,37 +1,96 @@
-import { EmptyState } from "@/components/states";
-import { getProfile } from "@/lib/api/client";
+import type { Metadata } from "next";
+import type { ReactNode } from "react";
 
-type SearchParams = Promise<Record<string, string | string[] | undefined>>;
+import { FiltersForm } from "@/components/filters-form";
+import { ProfileFactsForm } from "@/components/profile-facts-form";
+import { ResumeForm } from "@/components/resume-form";
+import { SignedOutState } from "@/components/states";
+import { getProfile, getSkillNames, SIGNED_OUT, unlessSignedOut } from "@/lib/api/client";
+import { formatDate } from "@/lib/format";
 
-// Read-only placeholder. Resume paste, skill review and filter editing arrive in M4.
-export default async function ProfilePage({ searchParams }: { searchParams: SearchParams }) {
-  const { profile: name } = await searchParams;
-  if (typeof name !== "string" || name === "") {
-    return (
-      <EmptyState title="No profile selected">
-        Open <code>/profile?profile=&lt;name&gt;</code>. Sign-in replaces this in M4.
-      </EmptyState>
-    );
-  }
-  const profile = await getProfile(name);
-  if (profile === null) {
-    return (
-      <EmptyState title={`No profile named "${name}"`}>Create one with make profile.</EmptyState>
-    );
-  }
+import { saveFactsAction, saveFiltersAction, uploadResumeAction } from "./actions";
+
+export const metadata: Metadata = { title: "Profile" };
+
+function Section({
+  id,
+  step,
+  title,
+  intro,
+  children,
+}: {
+  id: string;
+  step: number;
+  title: string;
+  intro: ReactNode;
+  children: ReactNode;
+}) {
   return (
-    <>
-      <h1 className="mb-4 text-xl font-semibold">Profile: {profile.name}</h1>
-      <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
-        <dt className="text-gray-500">Tracks</dt>
-        <dd>{profile.tracks.join(", ") || "any"}</dd>
-        <dt className="text-gray-500">Locations</dt>
-        <dd>{profile.locations.join(", ") || "any"}</dd>
-        <dt className="text-gray-500">Minimum pay</dt>
-        <dd>{profile.minPay === null ? "none" : profile.minPay.toLocaleString("en-US")}</dd>
-        <dt className="text-gray-500">Skills</dt>
-        <dd>{profile.skills.join(", ") || "none yet"}</dd>
-      </dl>
-    </>
+    <section aria-labelledby={id} className="rounded-card border border-line bg-surface p-4 sm:p-6">
+      <h2 id={id} className="font-display text-lg">
+        <span className="mr-2 text-accent" aria-hidden="true">
+          {step}.
+        </span>
+        {title}
+      </h2>
+      <p className="mb-4 mt-1 max-w-prose text-sm text-muted">{intro}</p>
+      {children}
+    </section>
+  );
+}
+
+export default async function ProfilePage() {
+  const [profile, skillNames] = await Promise.all([unlessSignedOut(getProfile()), getSkillNames()]);
+  if (profile === SIGNED_OUT) return <SignedOutState />;
+  const knownSkills = [...skillNames].map(([code, name]) => ({ code, name }));
+
+  return (
+    <div className="space-y-6">
+      <header>
+        <h1 className="font-display text-2xl sm:text-3xl">Your profile</h1>
+        <p className="mt-1 text-sm text-muted">
+          {profile.name} · updated {formatDate(profile.updatedAt)} ·{" "}
+          {profile.hasResume ? "resume on file" : "no resume yet"}
+        </p>
+      </header>
+
+      <Section
+        id="resume-heading"
+        step={1}
+        title="Resume"
+        intro="We read your resume to fill in the next section. You can correct anything we get wrong."
+      >
+        <ResumeForm hasResume={profile.hasResume} action={uploadResumeAction} />
+      </Section>
+
+      <Section
+        id="facts-heading"
+        step={2}
+        title="Skills and experience"
+        intro="What we read from your resume. Postings are ranked by how well they match this."
+      >
+        {/* Keyed by content: a new resume remounts the form with the fresh values, while a
+            save that the server echoes back unchanged keeps the "saved" message. */}
+        <ProfileFactsForm
+          key={JSON.stringify(profile.facts)}
+          facts={profile.facts}
+          knownSkills={knownSkills}
+          action={saveFactsAction}
+        />
+      </Section>
+
+      <Section
+        id="filters-heading"
+        step={3}
+        title="Filters"
+        intro="Hard limits: a posting that misses one never reaches your feed."
+      >
+        <FiltersForm
+          key={JSON.stringify(profile.filters)}
+          filters={profile.filters}
+          action={saveFiltersAction}
+        />
+      </Section>
+    </div>
   );
 }

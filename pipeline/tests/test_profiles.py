@@ -22,6 +22,7 @@ from jobradar.profiles import (
     create_profile,
     delete_resume_text,
     extract_and_create,
+    extract_into_profile,
     extract_profile,
     get_profile,
     main,
@@ -195,6 +196,40 @@ def test_failed_extraction_is_still_recorded_and_creates_nothing(db: Conn) -> No
     assert db.execute("SELECT count(*) FROM profiles").fetchone() == (0,)
     runs = db.execute("SELECT outcome, profile_id FROM llm_runs").fetchall()
     assert runs == [("refused", None)]
+
+
+@pytest.mark.usefixtures("empty_tables")
+def test_extract_into_profile_replaces_facts_and_resume_and_keeps_filters(db: Conn) -> None:
+    pid = create_profile(db, "sam", FACTS, FILTERS, resume_text="old synthetic resume")
+    provider = FakeProvider(llm_result(EXTRACTED))
+
+    facts = extract_into_profile(db, provider, pid, RESUME)
+
+    assert facts.skills == ["PY", "EVALS", "RELIAB", "BACKEND"]  # cleaned
+    assert get_profile(db, "sam") == (pid, facts, FILTERS)
+    stored = db.execute("SELECT resume_text FROM profiles WHERE id = %s", (pid,)).fetchone()
+    assert stored == (RESUME,)
+    run = db.execute("SELECT purpose, profile_id, output FROM llm_runs").fetchone()
+    assert run == ("extract_profile", pid, None)
+
+
+@pytest.mark.usefixtures("empty_tables")
+def test_failed_extract_into_profile_is_recorded_and_changes_nothing(db: Conn) -> None:
+    pid = create_profile(db, "sam", FACTS, FILTERS, resume_text="old synthetic resume")
+    with pytest.raises(ProfileExtractionError):
+        extract_into_profile(db, FakeProvider(llm_result(None, "truncated")), pid, RESUME)
+    assert get_profile(db, "sam") == (pid, FACTS, FILTERS)
+    stored = db.execute("SELECT resume_text FROM profiles WHERE id = %s", (pid,)).fetchone()
+    assert stored == ("old synthetic resume",)
+    assert db.execute("SELECT outcome, profile_id FROM llm_runs").fetchall() == [("truncated", pid)]
+
+
+@pytest.mark.usefixtures("empty_tables")
+def test_extract_into_a_missing_profile_fails_before_the_paid_call(db: Conn) -> None:
+    provider = FakeProvider()
+    with pytest.raises(ProfileNotFoundError):
+        extract_into_profile(db, provider, 999_999, RESUME)
+    assert provider.calls == []
 
 
 # --- CLI -----------------------------------------------------------------------------

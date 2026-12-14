@@ -10,14 +10,22 @@ Every route except `/healthz` needs a signed-in profile, resolved by one depende
 
 | Mode | How it's set | What a request must send |
 |---|---|---|
-| `none` (default) | nothing set | nothing works: every user route is `401` until magic-link sign-in exists |
+| `none` (default) | nothing set | nothing works: every user route is `401` (fails closed) |
+| `session` | `JOBRADAR_AUTH_MODE=session` | `Authorization: Bearer <session_token>` from `POST /auth/verify` |
 | `dev_header` (local only) | `JOBRADAR_AUTH_MODE=dev_header` **and** `JOBRADAR_ENV=dev` or `test` (`make api` sets both) | `X-Dev-Profile: <profile name>` (a profile made with `make profile ARGS="create ..."`) |
 
 `JOBRADAR_ENV` defaults to `production`, and the app refuses to start with `dev_header` in production. In production `/docs` and `/openapi.json` are off.
 
+Session mode settings:
+- `JOBRADAR_WEB_URL` (default `http://localhost:3000`) is the base of the emailed link, `{web_url}/auth/verify?token=…`.
+- `JOBRADAR_EMAIL_BACKEND` is `console` (default; prints the link to stderr only when `JOBRADAR_ENV=dev`) or `resend` (needs `RESEND_API_KEY` and `JOBRADAR_EMAIL_FROM`).
+- In production the app refuses to start in session mode unless the backend is `resend` and the web URL is `https://` (D-055).
+
 CORS: `JOBRADAR_CORS_ORIGINS` (comma-separated). `make api` allows `http://localhost:3000`. Calling the API from Next.js server code needs no CORS.
 
 ## Errors
+
+Request-validation `422`s never echo the submitted value: the `input` field FastAPI normally includes is removed, because it would carry a resume or an email address back.
 
 FastAPI's shape: `{"detail": "..."}` for `401`, `404`, `409` and our own `422`s; request-validation `422`s have `{"detail": [{"loc": [...], "msg": "...", "type": "..."}]}`.
 
@@ -44,6 +52,18 @@ type FactField = "track" | "seniority" | "years_min" | "salary" | "locations"
 
 ## Routes
 
+### `POST /auth/magic-link`
+
+Body `{email: string}`. Session mode only (`404` otherwise). Always `202 {status: "sent", message}`, whether or not the address has a profile, so it never reveals accounts. `422` for a malformed email, `429` after 5 links to one address in 15 minutes, `503` if the email provider refused. Links last 15 minutes and work once.
+
+### `POST /auth/verify`
+
+Body `{token: string}`. `200 {session_token, expires_at}`, or `401` for an unknown, expired or used link. The first sign-in for an address creates an empty profile with a generated handle (`user-<hex>`, D-055). Sessions last 30 days and are not extended by use. Web: send the token from the page (a button or client request), never on a server-side GET, or mail scanners that open links will use it up; keep the session token in an httpOnly cookie.
+
+### `POST /auth/sign-out`
+
+`Authorization: Bearer <session_token>`. `204` even if the session was already gone; `401` only without a Bearer header.
+
 ### `GET /healthz`
 
 `200 {"status": "ok"}` when the API can reach Postgres. No auth.
@@ -64,7 +84,23 @@ type FactField = "track" | "seniority" | "years_min" | "salary" | "locations"
 
 Body: `{ facts?: ProfileFacts; filters?: MatchFilters }`, at least one. Each one given is **replaced whole** (send the full edited object, not a diff). Returns the updated profile. `422` on an unknown skill code (rejected, not silently dropped) or an empty body.
 
-Creating a profile from a resume is not in the API yet (it needs sign-up; use `make profile`).
+### `POST /me/profile/resume`
+
+Paste a resume; the model drafts new facts from it.
+
+```ts
+// request
+{ resume_text: string }       // not blank after trimming, at most 50,000 characters
+```
+
+Returns the updated profile, the same body as `GET /me/profile` (`has_resume` is now `true`).
+
+- The new facts **replace the stored facts whole**, including the user's own edits: show the draft and let them edit again with `PATCH /me/profile`. Filters are not touched.
+- This is a paid LLM call and takes a few seconds; disable the button while it runs and don't retry automatically.
+- `422`: `resume_text` missing, blank or too long (request-validation shape; no model call is made). `502 {"detail": "resume extraction failed, try again"}`: the model refused, was cut off or returned nothing usable; the profile is unchanged. `503`: the server has no LLM API key configured.
+- The resume text is stored (so it can be re-extracted later) but never returned, logged or traced.
+
+Creating the profile itself comes with sign-in; until then make one with `make profile`.
 
 ### `GET /me/feed?match_run_id=`
 
@@ -118,6 +154,26 @@ No description text, by design (CLAUDE.md): the card shows extracted fields and 
 - With stale facts (`facts_fresh: false`) or no facts, `evidence_paragraphs` is `[]`: old citations point at text that has since changed.
 - Salary cites one paragraph for all its ranges (`facts.salary.evidence`). The shown pay is `display_salary`, which may come from the ATS (`pay_source: "ats"`) rather than the text.
 - `match_run_id` must be one of my runs and contain the posting, else `404`.
+
+### `GET /market/skills`
+
+Which taxonomy skills open postings ask for, counted on request (no caching).
+
+```ts
+{
+  total_postings: number      // open postings with successfully extracted facts
+  skills: Array<{
+    code: string              // taxonomy code (docs/SKILLS.md)
+    name: string              // its description there, e.g. "Python"
+    required: number          // postings listing it as required
+    preferred: number         // postings listing it as preferred
+  }>
+}
+```
+
+- Counts are **postings**, not mentions: a posting citing `PY` twice counts once. A posting listing a skill as both required and preferred counts in both columns, so `required + preferred` can exceed `total_postings`.
+- Sorted by `required + preferred` descending, then `code`. Skills with no postings are left out; `skills` is `[]` when there are no postings.
+- Closed postings and postings whose extraction failed are not counted. Facts extracted from an older version of a still-open posting are counted.
 
 ### `POST /feedback`
 

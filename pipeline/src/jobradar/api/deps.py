@@ -6,22 +6,21 @@ any of them with `app.dependency_overrides[...]`, which is how the API tests run
 inside the rolled-back test transaction instead of on a fresh connection.
 
 **Auth seam.** Every route that touches a user's data depends on `current_profile`,
-and nothing else decides who the caller is. Magic-link sign-in (M4, later) replaces
-the inside of that one function with a session lookup; routes don't change.
+and nothing else decides who the caller is. `JOBRADAR_AUTH_MODE` picks how:
 
-Until then there is one dev-only stub, the `X-Dev-Profile: <profile name>` header. It
-can't be switched on in production by accident because it needs two opt-ins, and the
-default for both is "off":
+- `session`: magic-link sign-in (jobradar/auth.py, api/auth_routes.py). Requests send
+  `Authorization: Bearer <session token>`. In production this mode also needs the
+  Resend email backend and an https `JOBRADAR_WEB_URL`, or `Settings` refuses to build.
+- `dev_header`: a dev-only stub, the `X-Dev-Profile: <profile name>` header. It can't
+  be switched on in production by accident because it needs two opt-ins, and the
+  default for both is "off": the mode itself, and `JOBRADAR_ENV` = `dev` or `test`.
+  `JOBRADAR_ENV` defaults to `production`, and `Settings` refuses to build (so the
+  app refuses to start) when the stub is on in production.
+- `none` (the default when unset): every authenticated route answers 401, so a deploy
+  that forgets auth config fails closed, not open.
 
-- `JOBRADAR_AUTH_MODE=dev_header` turns it on. With the variable unset (the default
-  `none`), every authenticated route answers 401: a deploy that forgets auth config
-  fails closed, not open.
-- `JOBRADAR_ENV` must be `dev` or `test`. It defaults to `production`, and
-  `Settings` refuses to build (so the app refuses to start) when the stub is on in
-  production.
-
-`make api` sets both for local work. The header carries a profile *name*, which is
-the profile's handle in the CLI, not personal data; headers are not logged anyway.
+`make api` sets dev_header for local work. The header carries a profile *name*, which
+is the profile's handle in the CLI, not personal data; headers are not logged anyway.
 """
 
 import os
@@ -33,10 +32,12 @@ import psycopg
 from fastapi import Depends, Header, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, model_validator
 
+from jobradar.auth import profile_for_session
 from jobradar.db import connect
 
 Env = Literal["dev", "test", "production"]
-AuthMode = Literal["none", "dev_header"]
+AuthMode = Literal["none", "dev_header", "session"]
+EmailBackend = Literal["console", "resend"]
 
 DEV_PROFILE_HEADER = "X-Dev-Profile"
 
@@ -50,6 +51,11 @@ class Settings(BaseModel):
     # Browser origins allowed to call the API directly (the Next.js dev server). Empty
     # = no CORS headers at all, which is right when the web app calls server-side.
     cors_origins: tuple[str, ...] = ()
+    # The web app's base URL: sign-in emails link to {web_url}/auth/verify?token=...
+    web_url: str = "http://localhost:3000"
+    # console sends nothing (dev and test); resend needs RESEND_API_KEY and
+    # JOBRADAR_EMAIL_FROM (jobradar/email.py).
+    email_backend: EmailBackend = "console"
 
     @model_validator(mode="after")
     def _no_dev_auth_in_production(self) -> "Settings":
@@ -60,6 +66,21 @@ class Settings(BaseModel):
             )
         return self
 
+    @model_validator(mode="after")
+    def _real_email_for_production_sign_in(self) -> "Settings":
+        # Production sign-in with the console sender would silently email nobody, and an
+        # http link would send a sign-in token over the network in clear text.
+        if self.auth_mode == "session" and self.env == "production":
+            if self.email_backend != "resend":
+                raise ValueError(
+                    "JOBRADAR_AUTH_MODE=session in production needs JOBRADAR_EMAIL_BACKEND=resend"
+                )
+            if not self.web_url.startswith("https://"):
+                raise ValueError(
+                    "JOBRADAR_AUTH_MODE=session in production needs an https JOBRADAR_WEB_URL"
+                )
+        return self
+
     @classmethod
     def from_env(cls) -> "Settings":
         origins = os.environ.get("JOBRADAR_CORS_ORIGINS", "")
@@ -68,6 +89,8 @@ class Settings(BaseModel):
                 "env": os.environ.get("JOBRADAR_ENV", "production"),
                 "auth_mode": os.environ.get("JOBRADAR_AUTH_MODE", "none"),
                 "cors_origins": tuple(o.strip() for o in origins.split(",") if o.strip()),
+                "web_url": os.environ.get("JOBRADAR_WEB_URL", "http://localhost:3000"),
+                "email_backend": os.environ.get("JOBRADAR_EMAIL_BACKEND", "console"),
             }
         )
 
@@ -99,12 +122,31 @@ class CurrentProfile:
 _UNAUTHORIZED = {"WWW-Authenticate": "Bearer"}
 
 
+def bearer_token(authorization: str | None) -> str | None:
+    """The token from an `Authorization: Bearer <token>` header, else None."""
+    if not authorization:
+        return None
+    scheme, _, token = authorization.partition(" ")
+    token = token.strip()
+    return token if scheme.lower() == "bearer" and token else None
+
+
 def current_profile(
     conn: Conn,
     settings: Annotated[Settings, Depends(get_settings)],
     x_dev_profile: Annotated[str | None, Header(alias=DEV_PROFILE_HEADER)] = None,
+    authorization: Annotated[str | None, Header()] = None,
 ) -> CurrentProfile:
     """Who is calling. The only place that answers that question (see module doc)."""
+    if settings.auth_mode == "session":
+        token = bearer_token(authorization)
+        found = profile_for_session(conn, token) if token else None
+        if found is None:
+            # One answer for missing, unknown, expired and revoked: nothing to probe.
+            raise HTTPException(
+                status.HTTP_401_UNAUTHORIZED, "not signed in", headers=_UNAUTHORIZED
+            )
+        return CurrentProfile(id=found[0], name=found[1])
     if settings.auth_mode != "dev_header":
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED, "sign-in is not available yet", headers=_UNAUTHORIZED
