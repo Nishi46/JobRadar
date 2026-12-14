@@ -13,8 +13,9 @@ dashboard and bill:
 `pricing.cost_usd` knows which convention each model uses.
 """
 
+from collections.abc import Generator
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ValidationError
 
@@ -31,6 +32,7 @@ class LLMCall:
         "judge",
         "prelabel",
         "plant",
+        "learn",
     ]
     prompt_name: str
     prompt_version: int
@@ -71,6 +73,31 @@ class Provider(Protocol):
     def complete[T: BaseModel](self, call: LLMCall, schema: type[T]) -> LLMResult[T]:
         """Run one call and validate the output against `schema`. Never raises for API
         errors, refusals, truncation or schema-invalid output."""
+        ...
+
+
+@runtime_checkable
+class StreamingProvider(Protocol):
+    """A provider that can stream a plain-text answer (the learn note, M4).
+
+    Separate from `Provider` so the many test fakes of `complete` don't have to grow a
+    streaming method they never use; both real providers implement both.
+    """
+
+    name: str
+
+    def stream_text(self, call: LLMCall) -> Generator[str, None, LLMResult[Any]]:
+        """Yield the answer's text deltas as they arrive, then *return* the LLMResult.
+
+        The result comes back as the generator's return value (`StopIteration.value`),
+        once the stream has ended for any reason: `parsed` is always None, `raw_text`
+        is all the text that was yielded, and usage/cost/latency are filled in as far
+        as the provider reported them. Like `complete`, this never raises for API
+        errors, refusals or truncation, before or during the stream: each ends the
+        generator with the matching outcome, so the caller can record the run. A
+        consumer that stops early should `close()` the generator; nothing is returned
+        then (the caller records the run as abandoned).
+        """
         ...
 
 

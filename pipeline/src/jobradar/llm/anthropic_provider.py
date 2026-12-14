@@ -15,14 +15,18 @@ no retry layer of our own here.
 """
 
 import time
+from collections.abc import Generator
+from dataclasses import dataclass
 from typing import Any, Literal, get_args
 
 import anthropic
 from anthropic.types import (
     Message,
+    MessageDeltaUsage,
     MessageParam,
     OutputConfigParam,
     TextBlockParam,
+    Usage,
 )
 from pydantic import BaseModel, ValidationError
 
@@ -36,6 +40,37 @@ _EFFORTS: dict[str, Effort] = {effort: effort for effort in get_args(Effort)}
 # The statuses the SDK itself treats as transient. Anything else (400 bad request,
 # 401/403 key problems, 404 unknown model) fails the same way every time.
 _RETRYABLE_STATUSES = frozenset({408, 409, 429})
+
+
+@dataclass
+class _StreamUsage:
+    """Usage as far as the stream has reported it. A stream that breaks before
+    `message_delta` has billed its input but reports no output count, so the recorded
+    output tokens are a lower bound in that case."""
+
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_read: int = 0
+    cache_write: int = 0
+    stop_reason: str | None = None
+    refusal: str | None = None
+
+    def start(self, usage: Usage) -> None:
+        self.input_tokens = usage.input_tokens
+        self.output_tokens = usage.output_tokens
+        self.cache_read = usage.cache_read_input_tokens or 0
+        self.cache_write = usage.cache_creation_input_tokens or 0
+
+    def delta(self, usage: MessageDeltaUsage) -> None:
+        # message_delta usage is cumulative; its input fields are optional (None = no
+        # change since message_start).
+        self.output_tokens = usage.output_tokens
+        if usage.input_tokens is not None:
+            self.input_tokens = usage.input_tokens
+        if usage.cache_read_input_tokens is not None:
+            self.cache_read = usage.cache_read_input_tokens
+        if usage.cache_creation_input_tokens is not None:
+            self.cache_write = usage.cache_creation_input_tokens
 
 
 class AnthropicProvider:
@@ -85,6 +120,120 @@ class AnthropicProvider:
         except anthropic.AnthropicError as e:  # e.g. a malformed response body
             return self._error(call, started, f"{type(e).__name__}: {e}", retryable=False)
         return self._result(call, schema, message, started)
+
+    def stream_text(self, call: LLMCall) -> Generator[str, None, LLMResult[Any]]:
+        """Stream a plain-text answer (see `StreamingProvider`).
+
+        `messages.stream` is the SDK's streaming helper: it sends the same request as
+        `create` with `stream: true` and parses the server-sent events. We read the raw
+        events rather than its `text_stream` so the usage seen so far is known when the
+        stream breaks mid-way: input and cache tokens arrive in `message_start`, output
+        tokens and the stop reason in `message_delta` at the end. Thinking deltas (Haiku
+        5.5 thinks adaptively) are skipped; only `text_delta`s are the answer.
+
+        An error before the first event raises from `__enter__` (HTTP status) and one
+        during the stream raises from the iteration (an `error` event becomes an
+        `APIStatusError`); both end the generator with `api_error`.
+        """
+        system: list[TextBlockParam] = [
+            {"type": "text", "text": call.system, "cache_control": {"type": "ephemeral"}}
+        ]
+        messages: list[MessageParam] = [{"role": "user", "content": call.user}]
+        extra: dict[str, Any] = {}
+        if call.effort is not None:
+            output_config: OutputConfigParam = {"effort": _effort(call.effort)}
+            extra["output_config"] = output_config
+
+        started = time.monotonic()
+        seen = _StreamUsage()
+        texts: list[str] = []
+        try:
+            with self._client.messages.stream(
+                model=call.model,
+                max_tokens=call.max_tokens,
+                system=system,
+                messages=messages,
+                **extra,
+            ) as stream:
+                for event in stream:
+                    if event.type == "message_start":
+                        seen.start(event.message.usage)
+                    elif event.type == "content_block_delta" and event.delta.type == "text_delta":
+                        texts.append(event.delta.text)
+                        yield event.delta.text
+                    elif event.type == "message_delta":
+                        seen.delta(event.usage)
+                        seen.stop_reason = event.delta.stop_reason
+                        details = event.delta.stop_details
+                        if details is not None:
+                            seen.refusal = (
+                                f"refusal (category={details.category}): "
+                                f"{details.explanation or 'no explanation'}"
+                            )
+        except anthropic.APIStatusError as e:
+            return self._streamed(
+                call,
+                started,
+                seen,
+                texts,
+                "api_error",
+                f"HTTP {e.status_code}: {e.message}",
+                retryable=_is_retryable_status(e.status_code),
+            )
+        except anthropic.APIConnectionError as e:  # includes APITimeoutError
+            failure = f"{type(e).__name__}: {e}"
+            return self._streamed(call, started, seen, texts, "api_error", failure, retryable=True)
+        except anthropic.AnthropicError as e:  # e.g. a malformed event
+            failure = f"{type(e).__name__}: {e}"
+            return self._streamed(call, started, seen, texts, "api_error", failure, retryable=False)
+
+        outcome: Outcome
+        error: str | None = None
+        if seen.stop_reason == "refusal":
+            outcome = "refused"
+            error = seen.refusal or "refusal (no details)"
+        elif seen.stop_reason in ("max_tokens", "model_context_window_exceeded"):
+            outcome = "truncated"
+            error = f"stop_reason={seen.stop_reason} at max_tokens={call.max_tokens}"
+        elif seen.stop_reason is None:
+            # The SSE stream closed without a message_delta: the answer may be cut off.
+            outcome = "api_error"
+            error = "stream ended without a stop reason"
+        elif not texts:
+            outcome = "invalid"
+            error = f"no text in response (stop_reason={seen.stop_reason})"
+        else:
+            outcome = "ok"
+        return self._streamed(call, started, seen, texts, outcome, error, retryable=False)
+
+    def _streamed(
+        self,
+        call: LLMCall,
+        started: float,
+        seen: _StreamUsage,
+        texts: list[str],
+        outcome: Outcome,
+        error: str | None,
+        *,
+        retryable: bool,
+    ) -> LLMResult[Any]:
+        return LLMResult(
+            parsed=None,
+            raw_text="".join(texts) if texts else None,
+            outcome=outcome,
+            error=error,
+            retryable=retryable,
+            provider=self.name,
+            model=call.model,
+            input_tokens=seen.input_tokens,
+            output_tokens=seen.output_tokens,
+            cache_read_tokens=seen.cache_read,
+            cache_write_tokens=seen.cache_write,
+            latency_ms=_elapsed_ms(started),
+            cost_usd=cost_usd(
+                call.model, seen.input_tokens, seen.output_tokens, seen.cache_read, seen.cache_write
+            ),
+        )
 
     def _result[T: BaseModel](
         self, call: LLMCall, schema: type[T], message: Message, started: float

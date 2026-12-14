@@ -14,6 +14,7 @@ Usage keeps OpenAI's convention (`input_tokens` includes cached tokens); see
 """
 
 import time
+from collections.abc import Generator
 from typing import Any, Literal, get_args
 
 import openai
@@ -87,6 +88,155 @@ class OpenAIProvider:
         except openai.OpenAIError as e:  # e.g. a malformed response body
             return self._error(call, started, f"{type(e).__name__}: {e}", retryable=False)
         return self._result(call, schema, response, started)
+
+    def stream_text(self, call: LLMCall) -> Generator[str, None, LLMResult[Any]]:
+        """Stream a plain-text answer (see `StreamingProvider`).
+
+        `responses.create(stream=True)` returns the raw server-sent events. Text arrives
+        as `response.output_text.delta`; the terminal event (`response.completed`,
+        `.incomplete` or `.failed`) carries the full `Response` with status and usage,
+        so the outcome is judged from it exactly as `complete` judges a response, minus
+        the schema check. Deltas of a "commentary" message are skipped, the same rule
+        `_result` applies; a message's phase is known from `response.output_item.added`,
+        which precedes its deltas.
+        """
+        messages: ResponseInputParam = [
+            {"role": "system", "content": call.system},
+            {"role": "user", "content": call.user},
+        ]
+        extra: dict[str, Any] = {}
+        if call.effort is not None:
+            reasoning: Reasoning = {"effort": _effort(call.effort)}
+            extra["reasoning"] = reasoning
+
+        started = time.monotonic()
+        texts: list[str] = []
+        skipped_items: set[str] = set()
+        final: Response | None = None
+        try:
+            with self._client.responses.create(
+                model=call.model,
+                input=messages,
+                max_output_tokens=call.max_tokens,
+                store=False,
+                stream=True,
+                **extra,
+            ) as stream:
+                for event in stream:
+                    if event.type == "response.output_item.added":
+                        item = event.item
+                        if item.type == "message" and item.phase not in (None, "final_answer"):
+                            skipped_items.add(item.id)
+                    elif event.type == "response.output_text.delta":
+                        if event.item_id not in skipped_items:
+                            texts.append(event.delta)
+                            yield event.delta
+                    elif event.type in (
+                        "response.completed",
+                        "response.incomplete",
+                        "response.failed",
+                    ):
+                        final = event.response
+                    elif event.type == "error":
+                        return self._streamed(
+                            call,
+                            started,
+                            None,
+                            texts,
+                            "api_error",
+                            f"stream error ({event.code}): {event.message}",
+                            retryable=event.code in _RETRYABLE_FAILURE_CODES,
+                        )
+        except openai.APIStatusError as e:
+            return self._streamed(
+                call,
+                started,
+                None,
+                texts,
+                "api_error",
+                f"HTTP {e.status_code}: {e.message}",
+                retryable=e.status_code in _RETRYABLE_STATUSES or e.status_code >= 500,
+            )
+        except openai.APIConnectionError as e:  # includes APITimeoutError
+            failure = f"{type(e).__name__}: {e}"
+            return self._streamed(call, started, None, texts, "api_error", failure, retryable=True)
+        except openai.OpenAIError as e:  # e.g. a malformed event
+            failure = f"{type(e).__name__}: {e}"
+            return self._streamed(call, started, None, texts, "api_error", failure, retryable=False)
+
+        if final is None:
+            error = "stream ended without a final response"
+            return self._streamed(call, started, None, texts, "api_error", error, retryable=False)
+        outcome: Outcome = "ok"
+        error_text: str | None = None
+        retryable = False
+        refusals = [
+            part.refusal
+            for item in final.output
+            if item.type == "message"
+            for part in item.content
+            if part.type == "refusal"
+        ]
+        incomplete = final.incomplete_details.reason if final.incomplete_details else None
+        if final.status == "failed":
+            code = final.error.code if final.error else None
+            message = final.error.message if final.error else "no error details"
+            error_text = f"response failed ({code}): {message}"
+            if code in _REFUSAL_FAILURE_CODES:
+                outcome = "refused"
+            else:
+                outcome = "api_error"
+                retryable = code in _RETRYABLE_FAILURE_CODES
+        elif refusals:
+            outcome = "refused"
+            error_text = "refusal: " + " ".join(refusals)
+        elif final.status == "incomplete" and incomplete == "content_filter":
+            outcome = "refused"
+            error_text = "incomplete: content_filter"
+        elif final.status == "incomplete":
+            outcome = "truncated"
+            error_text = f"incomplete: {incomplete} at max_output_tokens={call.max_tokens}"
+        elif not texts:
+            outcome = "invalid"
+            error_text = f"no output text in response (status={final.status})"
+        return self._streamed(call, started, final, texts, outcome, error_text, retryable=retryable)
+
+    def _streamed(
+        self,
+        call: LLMCall,
+        started: float,
+        final: Response | None,
+        texts: list[str],
+        outcome: Outcome,
+        error: str | None,
+        *,
+        retryable: bool,
+    ) -> LLMResult[Any]:
+        # Without a final response there is no usage: OpenAI reports it only at the end.
+        # The tokens are then recorded as 0 and the cost as unknown (None), not as free.
+        usage = final.usage if final is not None else None
+        input_tokens = usage.input_tokens if usage else 0
+        output_tokens = usage.output_tokens if usage else 0
+        cache_read = usage.input_tokens_details.cached_tokens if usage else 0
+        cache_write = usage.input_tokens_details.cache_write_tokens if usage else 0
+        known = usage is not None or (outcome == "api_error" and not texts)
+        return LLMResult(
+            parsed=None,
+            raw_text="".join(texts) if texts else None,
+            outcome=outcome,
+            error=error,
+            retryable=retryable,
+            provider=self.name,
+            model=call.model,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cache_read_tokens=cache_read,
+            cache_write_tokens=cache_write,
+            latency_ms=_elapsed_ms(started),
+            cost_usd=cost_usd(call.model, input_tokens, output_tokens, cache_read, cache_write)
+            if known
+            else None,
+        )
 
     def _result[T: BaseModel](
         self, call: LLMCall, schema: type[T], response: Response, started: float

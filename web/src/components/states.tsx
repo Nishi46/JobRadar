@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 
 // Shared page states so every route shows the same loading / empty / notice shapes.
@@ -52,15 +53,24 @@ export function Notice({
   return <div className={`rounded-control border px-3 py-2 text-sm ${style}`}>{children}</div>;
 }
 
-// The 401 state. Until magic-link sign-in lands, "signing in" means the dev stub.
+// The 401 state: no session cookie, or one the API no longer accepts (expired or revoked),
+// so the way out is always a fresh sign-in.
 export function SignedOutState() {
   return (
     <EmptyState title="You're signed out" headingLevel={1}>
       <p>
-        Sign-in is on its way. For local development, set <code>JOBRADAR_DEV_PROFILE</code> in{" "}
-        <code>web/.env.local</code> to a profile made with <code>make profile</code>, and run the
-        API with <code>make api</code>.
+        <Link href="/sign-in" className="font-medium text-accent underline">
+          Sign in
+        </Link>{" "}
+        to see your matches. If you were signed in before, your session has probably expired.
       </p>
+      {process.env.NODE_ENV === "development" ? (
+        <p className="mt-2">
+          Local development without email: set <code>JOBRADAR_DEV_PROFILE</code> in{" "}
+          <code>web/.env.local</code> to a profile made with <code>make profile</code>, and run the
+          API with <code>make api</code>.
+        </p>
+      ) : null}
     </EmptyState>
   );
 }

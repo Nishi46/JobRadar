@@ -392,6 +392,20 @@ def test_resume_upload_rejects_blank_or_huge_text(api: TestClient, resume_text: 
     assert provider.calls == []
 
 
+def test_digest_can_be_turned_off_and_back_on(api: TestClient) -> None:
+    assert api.get("/me/profile").json()["digest_enabled"] is True
+    before = api.get("/me/profile").json()
+    r = api.patch("/me/profile", json={"digest_enabled": False})
+    assert r.status_code == 200 and r.json()["digest_enabled"] is False
+    assert (r.json()["facts"], r.json()["filters"]) == (before["facts"], before["filters"])
+    r = api.patch("/me/profile", json={"digest_enabled": True})
+    assert r.json()["digest_enabled"] is True
+
+
+def test_patch_with_nothing_to_change_is_rejected(api: TestClient) -> None:
+    assert api.patch("/me/profile", json={}).status_code == 422
+
+
 def test_a_422_never_echoes_the_resume(api: TestClient) -> None:
     use_provider(api, FakeProvider([]))
     too_long = RESUME + "x" * 50_001

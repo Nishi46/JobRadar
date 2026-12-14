@@ -180,6 +180,48 @@ export const MarketSkills = z.object({
   skills: z.array(MarketSkill),
 });
 
+// --- auth ----------------------------------------------------------------------------
+
+export const MagicLinkAccepted = z.object({ status: z.literal("sent"), message: z.string() });
+
+export const Session = z.object({
+  sessionToken: z.string().min(1),
+  expiresAt: Timestamp,
+});
+
+// --- feedback ------------------------------------------------------------------------
+
+export const FeedbackKind = z.enum(["good_match", "not_relevant", "applied", "wrong_field"]);
+export const FeedbackSource = z.enum(["card", "email", "posting_page"]);
+// LabelField names (D-037): what a wrong_field report points at.
+export const FactField = z.enum([
+  "track",
+  "seniority",
+  "years_min",
+  "salary",
+  "locations",
+  "remote_policy",
+  "visa_sponsorship",
+  "required_skills",
+  "preferred_skills",
+]);
+
+// The response to POST /feedback (201 new, 200 replay). Provenance is filled in by the
+// server; the web only checks the row came back for the event it sent.
+export const FeedbackRecord = z.object({
+  id: Id,
+  clientEventId: z.uuid(),
+  postingId: Id,
+  matchRunId: Id.nullable(),
+  kind: FeedbackKind,
+  source: FeedbackSource,
+  field: FactField.nullable(),
+  hasCorrection: z.boolean(),
+  extraction: PromptRef.nullable(),
+  rerank: PromptRef.nullable(),
+  createdAt: Timestamp,
+});
+
 export type Track = z.infer<typeof Track>;
 export type Seniority = z.infer<typeof Seniority>;
 export type RemotePolicy = z.infer<typeof RemotePolicy>;
@@ -197,3 +239,9 @@ export type Paragraph = z.infer<typeof Paragraph>;
 export type PostingDetail = z.infer<typeof PostingDetail>;
 export type MarketSkill = z.infer<typeof MarketSkill>;
 export type MarketSkills = z.infer<typeof MarketSkills>;
+export type MagicLinkAccepted = z.infer<typeof MagicLinkAccepted>;
+export type Session = z.infer<typeof Session>;
+export type MyFeedback = z.infer<typeof MyFeedback>;
+export type FeedbackKind = z.infer<typeof FeedbackKind>;
+export type FactField = z.infer<typeof FactField>;
+export type FeedbackRecord = z.infer<typeof FeedbackRecord>;

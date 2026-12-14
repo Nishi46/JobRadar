@@ -1,5 +1,7 @@
 import Link from "next/link";
 
+import { submitFeedbackAction } from "@/app/feedback/actions";
+
 import type { Feed, FeedItem } from "@/lib/api/schemas";
 import {
   formatCount,
@@ -12,6 +14,7 @@ import {
 } from "@/lib/format";
 
 import { ExternalLink } from "./external-link";
+import { FeedbackButtons } from "./feedback-buttons";
 import { SkillName } from "./skill-name";
 import { EmptyState, Notice } from "./states";
 
@@ -79,8 +82,13 @@ export function FeedView({
   );
 }
 
+// Extraction failed for the posting: no fields to show, or to report as wrong.
+function hasFields(item: FeedItem): boolean {
+  return !(item.track === null && item.seniority === null && item.remotePolicy === null);
+}
+
 function Fields({ item }: { item: FeedItem }) {
-  if (item.track === null && item.seniority === null && item.remotePolicy === null) {
+  if (!hasFields(item)) {
     return <p className="text-sm text-muted">We couldn&apos;t extract fields for this posting.</p>;
   }
   const chips = [
@@ -200,6 +208,14 @@ export function FeedCard({
                 Original posting<span className="sr-only"> at {item.company}</span>
               </ExternalLink>
             </p>
+            <FeedbackButtons
+              postingId={item.postingId}
+              matchRunId={matchRunId}
+              title={item.title}
+              initial={item.myFeedback}
+              hasFields={hasFields(item)}
+              action={submitFeedbackAction}
+            />
           </div>
         </div>
       </article>

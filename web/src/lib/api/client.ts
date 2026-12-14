@@ -4,14 +4,21 @@ import { unstable_rethrow } from "next/navigation";
 import { connection } from "next/server";
 import { z } from "zod";
 
+import { readSessionToken } from "@/lib/auth/session";
+
 import { camelizeKeys, snakeizeKeys } from "./case";
 import { apiBaseUrl, devProfileName } from "./config";
 import { ApiError, parseErrorDetail } from "./errors";
 import {
   Feed,
+  type FeedbackKind,
+  FeedbackRecord,
+  type FactField,
+  MagicLinkAccepted,
   MarketSkills,
   PostingDetail,
   Profile,
+  Session,
   type MatchFilters,
   type ProfileFacts,
 } from "./schemas";
@@ -24,20 +31,39 @@ const REQUEST_TIMEOUT_MS = 10_000;
 const RESUME_TIMEOUT_MS = 60_000;
 
 // THE auth seam on the web side (D-039). Every API call gets its identity from here and
-// nowhere else, so magic-link sign-in replaces this one function (forward the session
-// cookie instead of the dev header) without touching any caller.
-function authHeaders(): Record<string, string> {
+// nowhere else. Exported and async because it awaits `cookies()`; other modules (route
+// handlers that proxy a stream) take their identity from here too.
+// The session cookie (magic-link sign-in, D-055) wins. Without one, the dev stub's
+// X-Dev-Profile keeps local development against `JOBRADAR_AUTH_MODE=dev_header` working;
+// an API in session mode ignores that header, so in production it changes nothing.
+export async function authHeaders(): Promise<Record<string, string>> {
+  const session = await readSessionToken();
+  if (session !== undefined) return { Authorization: `Bearer ${session}` };
   const profile = devProfileName();
   return profile === undefined ? {} : { "X-Dev-Profile": profile };
 }
 
 type Method = "GET" | "POST" | "PATCH";
 
-async function request<S extends z.ZodType>(
-  path: string,
-  schema: S,
-  init: { method?: Method; body?: unknown; timeoutMs?: number } = {},
-): Promise<z.infer<S>> {
+type RequestInit = {
+  method?: Method;
+  body?: unknown;
+  timeoutMs?: number;
+  // Who the call is made as: the signed-in user (default), nobody (the /auth routes that
+  // run before there is a session), or an explicit session token (right after sign-in,
+  // before the browser has sent the new cookie back).
+  auth?: "current" | "none" | { sessionToken: string };
+};
+
+async function identityHeaders(auth: RequestInit["auth"]): Promise<Record<string, string>> {
+  if (auth === "none") return {};
+  if (auth === undefined || auth === "current") return authHeaders();
+  return { Authorization: `Bearer ${auth.sessionToken}` };
+}
+
+// The HTTP exchange without reading a success body: non-2xx and network failures become
+// ApiError. Callers parse the body (request) or ignore it (204s).
+async function send(path: string, init: RequestInit): Promise<Response> {
   // Marks the calling route as dynamic: data is per-request, never baked in at build time.
   await connection();
   const url = new URL(path, apiBaseUrl());
@@ -49,13 +75,14 @@ async function request<S extends z.ZodType>(
       headers: {
         accept: "application/json",
         ...(hasBody ? { "content-type": "application/json" } : {}),
-        ...authHeaders(),
+        ...(await identityHeaders(init.auth)),
       },
       body: hasBody ? JSON.stringify(snakeizeKeys(init.body)) : undefined,
       cache: "no-store",
       signal: AbortSignal.timeout(init.timeoutMs ?? REQUEST_TIMEOUT_MS),
     });
   } catch (cause) {
+    // String(cause) is a network/timeout message; the request body never appears in it.
     throw new ApiError(`API unreachable: ${String(cause)}`, path, null);
   }
   if (!response.ok) {
@@ -67,6 +94,15 @@ async function request<S extends z.ZodType>(
       parseErrorDetail(body),
     );
   }
+  return response;
+}
+
+async function request<S extends z.ZodType>(
+  path: string,
+  schema: S,
+  init: RequestInit = {},
+): Promise<z.infer<S>> {
+  const response = await send(path, init);
   const parsed = schema.safeParse(camelizeKeys(await response.json()));
   if (!parsed.success) {
     // Paths and messages only: never echo the payload, which can hold profile data.
@@ -95,8 +131,11 @@ export async function unlessSignedOut<T>(load: Promise<T>): Promise<T | SignedOu
   }
 }
 
-export async function getProfile(): Promise<Profile> {
-  return request("/me/profile", Profile);
+// `sessionToken` reads the profile as a just-signed-in user (see RequestInit.auth).
+export async function getProfile(sessionToken?: string): Promise<Profile> {
+  return request("/me/profile", Profile, {
+    auth: sessionToken === undefined ? "current" : { sessionToken },
+  });
 }
 
 export async function getFeed(matchRunId?: number): Promise<Feed> {
@@ -137,6 +176,45 @@ export async function uploadResume(resumeText: string): Promise<Profile> {
     body: { resumeText },
     timeoutMs: RESUME_TIMEOUT_MS,
   });
+}
+
+// --- auth (D-055) ---------------------------------------------------------------------
+
+// Always 202 for a well-formed address, account or not; errors are 422, 429, 503 (and 404
+// when the API isn't in session mode).
+export async function requestMagicLink(email: string): Promise<MagicLinkAccepted> {
+  return request("/auth/magic-link", MagicLinkAccepted, {
+    method: "POST",
+    body: { email },
+    auth: "none",
+  });
+}
+
+// Uses the link up: call it only from a user's explicit click, never on a GET.
+export async function verifyMagicLink(token: string): Promise<Session> {
+  return request("/auth/verify", Session, { method: "POST", body: { token }, auth: "none" });
+}
+
+// 204 even when the session was already gone.
+export async function signOut(sessionToken: string): Promise<void> {
+  await send("/auth/sign-out", { method: "POST", auth: { sessionToken } });
+}
+
+// --- feedback (D-037) ---------------------------------------------------------------
+
+export type FeedbackBody = {
+  clientEventId: string;
+  postingId: number;
+  matchRunId?: number | null;
+  kind: FeedbackKind;
+  source: "card" | "email" | "posting_page";
+  field?: FactField;
+  // Absent: "wrong, I don't know the right value". Present (even null): the right value.
+  correctedValue?: unknown;
+};
+
+export async function postFeedback(body: FeedbackBody): Promise<FeedbackRecord> {
+  return request("/feedback", FeedbackRecord, { method: "POST", body });
 }
 
 // Skill code -> display name, from the market endpoint (it carries the taxonomy names).

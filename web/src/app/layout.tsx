@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
+import { AuthNav } from "@/components/auth-nav";
 import { NavLinks } from "@/components/nav-links";
 
 import "./globals.css";
@@ -28,7 +29,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             <span className="font-display text-lg">
               AI Job <span className="text-accent">Radar</span>
             </span>
-            <NavLinks />
+            <div className="flex items-center gap-2">
+              <NavLinks />
+              <AuthNav />
+            </div>
           </nav>
         </header>
         <main id="main" tabIndex={-1} className="mx-auto max-w-5xl px-4 py-6 sm:py-10">

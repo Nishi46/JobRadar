@@ -92,6 +92,7 @@ _UPDATE = """
     UPDATE profiles SET
         facts      = COALESCE(%(facts)s, facts),
         filters    = COALESCE(%(filters)s, filters),
+        digest_enabled = COALESCE(%(digest_enabled)s, digest_enabled),
         updated_at = now()
     WHERE name = %(name)s
 """
@@ -280,6 +281,7 @@ def update_profile(
     *,
     facts: ProfileFacts | None = None,
     filters: MatchFilters | None = None,
+    digest_enabled: bool | None = None,
 ) -> None:
     if facts is not None:
         _check_skills(facts.skills)
@@ -290,6 +292,7 @@ def update_profile(
                 "name": name,
                 "facts": Jsonb(facts.model_dump()) if facts is not None else None,
                 "filters": Jsonb(filters.model_dump()) if filters is not None else None,
+                "digest_enabled": digest_enabled,
             },
         )
         if cur.rowcount == 0:

@@ -36,6 +36,8 @@ class ProfileOut(_Strict):
     # Whether resume text is stored (so the UI can offer "forget my resume"). The text
     # itself is never returned: it is personal data and the UI has no need for it.
     has_resume: bool
+    # The weekly digest opt-in (D-058); unsubscribe links turn it off, PATCH turns it back on.
+    digest_enabled: bool
     created_at: datetime
     updated_at: datetime
 
@@ -47,11 +49,12 @@ class ProfileUpdate(_Strict):
 
     facts: ProfileFacts | None = None
     filters: MatchFilters | None = None
+    digest_enabled: bool | None = None
 
     @model_validator(mode="after")
     def _something(self) -> "ProfileUpdate":
-        if self.facts is None and self.filters is None:
-            raise ValueError("send `facts`, `filters` or both")
+        if self.facts is None and self.filters is None and self.digest_enabled is None:
+            raise ValueError("send at least one of `facts`, `filters`, `digest_enabled`")
         return self
 
 

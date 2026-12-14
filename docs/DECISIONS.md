@@ -16,6 +16,76 @@ Every non-obvious technical choice: a library, a schema shape, a metric, a thres
 
 ---
 
+## D-060 · 2026-12-14 · "What would I need to learn": a plain-text stream, cached per profile and posting, validated before it's cached; AI SDK on the web
+
+**Context:** PLAN M4 asks for a streamed answer, cached after the first generation. CLAUDE.md says every LLM output is validated before it is stored or shown, but streaming shows text as it arrives. Built by a Claude agent at my request (Delegate). Code: `learn.py`, `api/learn_routes.py`, `prompts/learn_gaps.v1.md`, `stream_text` on both providers, migration 0009, `web/src/app/api/learn/`, `components/learn-panel.tsx`.
+**Options considered:**
+- Stream format: plain text chunks, or the AI SDK's data protocol (SSE with typed parts).
+- Cache key: the profile's facts only, or the profile's and the posting's facts.
+- Validation: wait for the whole answer and validate it before showing, or stream it and validate before caching.
+- Web rendering: `react-markdown` (a large dependency tree), or a small renderer for the subset of markdown the prompt allows.
+**Decision:**
+- *Stream:* plain `text/plain`, with `X-Learn-Cache: hit|miss`. A failure before any text is a 502; after text has been sent, the body is cut off.
+- *Cache key:* `facts_hash` is a sha256 over both fact sets, alongside `content_hash` and the prompt name and version. A re-extraction can change the posting's facts while its text stays the same.
+- *Validation:* stream first; validate the finished note (non-blank, cites at least one paragraph, cites only paragraphs it was shown) before caching it. A failed note isn't cached, its run is `invalid`, and the stream is cut off so the client shows an error.
+- *Model input:* the profile's skills, tracks, seniority and years (never the resume or filters), plus the posting's facts and only the paragraphs those facts cite, so every citation links to evidence on the page.
+- *Model:* `claude-haiku-5-5`, effort low, about $0.0005 a note. The call is sensitive (D-020).
+- *Refusals:* 409 for a profile with no skills (avoids paying for "you need everything"); 404 when the posting's facts are stale.
+- *Web:* `ai@7.1.5` and `@ai-sdk/react@4.0.201`, `useCompletion` in text mode with a custom `fetch`, so it can read the status and cache header. A route-handler proxy adds `authHeaders()` server-side (D-040) and refuses a cross-site `Origin`. A small markdown renderer only builds React elements and never follows links.
+**Why:**
+- Plain text keeps the API simple.
+- Caching only a validated note means a bad note is never served twice.
+- A small renderer means fewer dependencies (less supply-chain risk).
+**Gaps:**
+- The streamed text is shown before it's validated; only the cached copy is validated.
+- Streamed calls have no Langfuse span, though they're still in `llm_runs`.
+- If the client disconnects in a narrow window, no `llm_runs` row is written.
+- No full browser run (Server Actions for sign-in and verify are covered only by unit tests).
+- A real model stream is still untried end to end. The 2026-12-14 run reached the provider but the account had no credits (two `api_error` rows at $0); the failure path behaved as designed (502, nothing cached).
+**Fixed 2026-12-14 (e2e run):** the Origin check compared against `request.url`, which is the server's own view (`next start` calls itself localhost; behind a proxy it's an internal address), so it refused real same-origin calls. It now compares the Origin's host with the host the browser addressed: the first `X-Forwarded-Host`, else `Host`, ignoring the scheme because a proxy terminates TLS. Covered by a route test with a local case and a proxied case.
+**Changed 2026-12-14 (`learn_gaps.v2`):** moved to OpenAI `gpt-6.2-sol` (effort low, `max_tokens` 4000 because OpenAI counts reasoning tokens against the cap) because the Anthropic account had no credits, and the Claude subscription can't pay for API calls. The prompt text is unchanged. It's the only OpenAI model already priced and proven here. Cost rises roughly 20x, to about $0.01 a note (estimate, not measured). v1 notes stay cached under v1 and aren't served for v2. Revisit: go back to Haiku once there are credits, if the OpenAI notes aren't clearly better.
+**Revisit if:** notes often fail validation (then validate while streaming, or buffer first), more prompts start streaming (add stream tracing), or `learn_notes` grows (retention job).
+
+## D-059 · 2026-12-14 · Web sign-in: httpOnly `jr_session` cookie, link used only on a button POST; card feedback as optimistic toggles
+
+**Context:** The web side of D-055, plus feedback buttons on feed cards (D-037). Built by a Claude agent at my request (Delegate).
+**Options considered:**
+- Where the session token lives: localStorage (readable by any script) or an httpOnly cookie.
+- How the link is used up: on the GET (mail scanners burn it) or on a button press.
+- Stripping the token from the URL: a proxy redirect (puts it in a second cookie) or `history.replaceState`.
+- Cookie name: the `__Host-` prefix (can't work on http://localhost) or a plain name.
+**Decision:**
+- *Session cookie:* `jr_session` is httpOnly, SameSite=Lax and Path=/, and expires at the API's `expires_at`. It's Secure everywhere except plain-http localhost. It's set only in `verifyAction`; sign-out always clears it, even if the API call fails.
+- *Verify page:* `/auth/verify` renders a "Sign in" button, and a Server Action posts the token. `replaceState` strips the token from the URL on mount. `src/proxy.ts` (Next 16's name for middleware) adds `Referrer-Policy: no-referrer` and `no-store` to that route only.
+- *Identity:* `authHeaders()` sends `Bearer` from the cookie, or falls back to `X-Dev-Profile` for local dev.
+- *Feedback:* Good match, Not relevant and Applied are `aria-pressed` toggles. Each click gets one `client_event_id`, which "Try again" reuses, so a retry can't double-vote. Pressing the current choice sends nothing (the log has no delete).
+- *Wrong field:* offered only for fields a card shows, with an optional correction in that field's value shape. There's no free-text reason, because the API has none and rejects extra keys.
+**Why:** The token never reaches page scripts and can't leak through a Referer header. A scanner's GET can't use a link up. Identity still has one seam.
+**Not verified:** a real magic-link round trip in a browser, Safari and the localhost cookie, and real `POST /feedback` responses.
+**Revisit if:**
+- Web and API share an origin, or local dev moves to https (then use the `__Host-` prefix).
+- Users want to explain a wrong field in their own words (needs an API field) or want undo (a retraction kind).
+
+## D-058 · 2026-12-14 · Weekly digest: send then record, HMAC unsubscribe links, no paid re-rank by default
+
+**Context:** M4 emails new matches weekly. Built by a Claude agent at my request (Delegate). Code: `digest.py`, `email.py`, `api/digest_routes.py`, migration 0010 (written by Claude, the lead session).
+**Options considered:**
+- When to record: before sending (a crash loses matches) or after (a crash after the send duplicates them).
+- Unsubscribe: require sign-in (breaks one-click and mail clients), a stored random token per profile, or a stateless HMAC of the profile id.
+- Unsubscribe on GET (mail scanners would unsubscribe people), or GET confirms and POST acts.
+- Matching: re-run it in the digest (a paid LLM call per profile per week), or reuse the latest ok run.
+**Decision:**
+- `digests` and `digest_sends` rows are written only after the provider accepts the email, in one transaction. A failed send is retried next run. Each posting is emailed at most once per profile.
+- Unsubscribe links carry `p=<id>&t=HMAC-SHA256(JOBRADAR_DIGEST_SECRET, context||id)`, compared in constant time. GET shows a confirmation; POST (the button, or RFC 8058 one-click) sets `digest_enabled=false`. Every bad link gets the same 400.
+- By default the digest uses the latest ok run if it's at most 8 days old, and otherwise skips the profile. `make digest MATCH=1` re-runs matching first.
+- Only postings with a why-note, still open and not edited since the run. No description text, only links to our page and the original (CLAUDE.md).
+**Why:** A duplicate email beats a silently lost match. HMAC needs no new table and can't be guessed. Scanners open GET links. The digest shouldn't spend money unless asked.
+**Gaps:**
+- Nothing can turn the digest back on: neither `/me/profile` nor the web app exposes `digest_enabled`.
+- If Resend accepts the email but the database write then fails, the next run sends those postings again.
+- Resend's `headers` format and its handling of List-Unsubscribe aren't verified, and Resend has never been called for real.
+**Revisit if:** links need revoking (rotating the secret kills every link at once), or duplicates show up in practice.
+
 ## D-057 · 2026-12-14 · Web: Server Actions re-validated with Zod, evidence via URL fragments, skill names from /market/skills, tokens in globals.css
 
 **Context:** The first real M4 pages (profile, feed, posting, market) in `web/`. Built by a Claude agent at my request (Delegate).

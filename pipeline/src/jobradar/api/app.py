@@ -31,6 +31,8 @@ from pydantic import ValidationError
 
 from jobradar.api.auth_routes import router as auth_router
 from jobradar.api.deps import DEV_PROFILE_HEADER, Conn, Me, Settings
+from jobradar.api.digest_routes import router as digest_router
+from jobradar.api.learn_routes import router as learn_router
 from jobradar.api.schemas import (
     FeedItem,
     FeedOut,
@@ -77,7 +79,7 @@ log = logging.getLogger(__name__)
 
 _PROFILE = """
     SELECT id, name, facts, filters, resume_text IS NOT NULL AS has_resume,
-           created_at, updated_at
+           digest_enabled, created_at, updated_at
     FROM profiles WHERE id = %s
 """
 
@@ -248,6 +250,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             allow_headers=["Content-Type", "Authorization", DEV_PROFILE_HEADER],
         )
     app.include_router(auth_router)
+    app.include_router(digest_router)
+    app.include_router(learn_router)
 
     @app.exception_handler(RequestValidationError)
     def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
@@ -281,7 +285,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.patch("/me/profile")
     def patch_my_profile(body: ProfileUpdate, conn: Conn, me: Me) -> ProfileOut:
         try:
-            update_profile(conn, me.name, facts=body.facts, filters=body.filters)
+            update_profile(
+                conn,
+                me.name,
+                facts=body.facts,
+                filters=body.filters,
+                digest_enabled=body.digest_enabled,
+            )
         except ProfileNotFoundError as e:
             raise _not_found("profile") from e
         except ValueError as e:

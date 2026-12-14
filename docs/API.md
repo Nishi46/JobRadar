@@ -64,6 +64,34 @@ Body `{token: string}`. `200 {session_token, expires_at}`, or `401` for an unkno
 
 `Authorization: Bearer <session_token>`. `204` even if the session was already gone; `401` only without a Bearer header.
 
+### `POST /me/postings/{posting_id}/learn`
+
+"What would I need to learn for this role?" for the signed-in profile, as a plain-text markdown stream. No request body.
+
+- `200` `text/plain; charset=utf-8` with `X-Learn-Cache: hit|miss` and `Cache-Control: private, no-store`.
+  - `hit`: the saved note, sent at once.
+  - `miss`: written now and streamed as it's generated. It's saved only if the stream finishes and the note passes validation: non-blank, cites at least one paragraph, and cites only the posting's evidence paragraphs.
+- The note cites paragraphs as `[¶N]`, the ids in `GET /postings/{id}`'s evidence paragraphs (0 is the job-board header).
+- Cache key: the profile, the posting text (`content_hash`), the profile's and the posting's facts, and the prompt version. Editing your skills, a re-extraction or a new prompt version means a new note.
+- Errors before any text is sent:
+  - `401` not signed in
+  - `404` the posting doesn't exist or has no current extracted facts
+  - `409` the profile has no skills yet
+  - `502` the model call failed before any text; nothing was saved
+  - `503` no LLM API key on this server
+- If the stream breaks after text was sent, the body ends without its terminating chunk. Clients must treat that as an error, and nothing was saved.
+- Cost: a miss is a paid call (`llm_runs.purpose = 'learn'`, sensitive, so no text is stored there). A hit is free.
+- The web app calls this through its own `POST /api/learn/{postingId}`, which adds the caller's identity server-side.
+
+### `GET /digest/unsubscribe?p=&t=` · `POST /digest/unsubscribe?p=&t=`
+
+No sign-in: the link from the digest email is the credential (`p` = profile id, `t` = HMAC-SHA256 of it under `JOBRADAR_DIGEST_SECRET`, D-058). Both answer **HTML**, not JSON, with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
+
+- `GET` shows a confirmation page with an "Unsubscribe" button. It never changes anything, because mail scanners open links.
+- `POST` sets `profiles.digest_enabled = false` and returns an "unsubscribed" page. Both the button and mail clients' one-click unsubscribe use it (RFC 8058, body `List-Unsubscribe=One-Click`; the body is ignored and `p`/`t` come from the query). It's idempotent, and a valid link for a deleted profile also gets 200.
+- `400` for a missing, malformed or wrong `p`/`t`: one fixed page that says nothing about the profile.
+- `503` when the server has no `JOBRADAR_DIGEST_SECRET`.
+
 ### `GET /healthz`
 
 `200 {"status": "ok"}` when the API can reach Postgres. No auth.
@@ -76,13 +104,14 @@ Body `{token: string}`. `200 {session_token, expires_at}`, or `401` for an unkno
   facts: { skills: string[]; tracks: Track[]; seniority: Seniority; years_experience: number | null }
   filters: { tracks: Track[]; seniorities: Seniority[]; locations: string[]; remote_ok: boolean; min_pay_usd: number | null }
   has_resume: boolean          // the resume text itself is never returned
+  digest_enabled: boolean      // weekly digest opt-in (D-058)
   created_at: string; updated_at: string
 }
 ```
 
 ### `PATCH /me/profile`
 
-Body: `{ facts?: ProfileFacts; filters?: MatchFilters }`, at least one. Each one given is **replaced whole** (send the full edited object, not a diff). Returns the updated profile. `422` on an unknown skill code (rejected, not silently dropped) or an empty body.
+Body: `{ facts?: ProfileFacts; filters?: MatchFilters; digest_enabled?: boolean }`, at least one. `digest_enabled` turns the weekly digest back on after an unsubscribe, or off (D-058). Facts and filters, when given, are **replaced whole** (send the full edited object, not a diff). Returns the updated profile. `422` on an unknown skill code (rejected, not silently dropped) or an empty body.
 
 ### `POST /me/profile/resume`
 

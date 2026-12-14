@@ -1,9 +1,12 @@
 import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { feed, wireFeedItem } from "@/test/fixtures";
 
-import { FeedView } from "./feed-list";
+// The card passes this Server Action to its buttons; the real one imports server-only code.
+vi.mock("@/app/feedback/actions", () => ({ submitFeedbackAction: vi.fn() }));
+
+const { FeedView } = await import("./feed-list");
 
 describe("FeedView", () => {
   it("explains the never-matched state", () => {
@@ -72,6 +75,35 @@ describe("FeedView", () => {
     expect(first.getByText(/changed after we read it/)).toBeInTheDocument();
     const second = within(screen.getByRole("article", { name: "Agent Engineer" }));
     expect(second.getByText(/couldn't extract fields/)).toBeInTheDocument();
+  });
+
+  it("gives each card feedback buttons showing my latest verdict", () => {
+    const items = [
+      wireFeedItem({ my_feedback: "not_relevant" }),
+      wireFeedItem({
+        rank: 2,
+        posting_id: 43,
+        title: "Agent Engineer",
+        track: null,
+        seniority: null,
+        remote_policy: null,
+      }),
+    ];
+    render(<FeedView feed={feed({ items })} />);
+    const first = within(screen.getByRole("article", { name: "Applied AI Engineer" }));
+    expect(first.getByRole("button", { name: "Not relevant" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(first.getByRole("button", { name: "Good match" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(first.getByRole("button", { name: "Report a wrong field" })).toBeInTheDocument();
+    // Extraction failed: nothing to call wrong (the API would answer 422).
+    const second = within(screen.getByRole("article", { name: "Agent Engineer" }));
+    expect(second.queryByRole("button", { name: "Report a wrong field" })).not.toBeInTheDocument();
+    expect(second.getByRole("button", { name: "Applied" })).toBeInTheDocument();
   });
 
   it("never renders description text: only fields, the why-note and links", () => {

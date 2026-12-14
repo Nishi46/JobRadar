@@ -6,7 +6,7 @@ export
 COMPOSE := docker compose -f infra/docker-compose.yml
 
 .PHONY: dev down seed poll work ingest extract match profile cost test test-db test-web lint lint-pipeline lint-web eval eval-holdout \
-	golden-sample golden-snapshot label prelabel eval-gate anchoring error-analysis eval-match judge judge-calibrate plant \
+	golden-sample golden-snapshot label prelabel eval-gate anchoring error-analysis eval-match judge judge-calibrate plant digest \
 	api
 
 # Start Postgres, wait for its healthcheck, then apply migrations.
@@ -162,3 +162,9 @@ judge-calibrate:
 # make plant ARGS="--run-id 111 --run-id 112 --per-run 6"
 plant:
 	cd pipeline && uv run python -m jobradar.evals.plant $(ARGS)
+
+# Weekly digest of new matches. DRY=1 renders and counts only; MATCH=1 re-runs matching
+# first (costs money: the re-ranker is a paid LLM call). Needs JOBRADAR_DIGEST_SECRET (D-058).
+#   make digest DRY=1    make digest PROFILE=me LIMIT=5
+digest:
+	cd pipeline && uv run python -m jobradar.digest $(if $(DRY),--dry-run) $(if $(PROFILE),--profile "$(PROFILE)") $(if $(MATCH),--match) $(if $(LIMIT),--limit $(LIMIT))

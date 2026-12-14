@@ -189,13 +189,13 @@ Put it in front of people, and capture every reaction as future eval data.
 **Build**
 
 - [ ] FastAPI endpoints: profile, match feed, posting detail, feedback (built 2026-12-04 with a dev auth stub, D-037–D-039, `docs/API.md`. 2026-12-14: `POST /me/profile/resume`, `GET /market/skills` and magic-link sign-in routes added, D-054–D-056). `web/` scaffolded (D-040, D-041); pages are placeholders
-- [ ] Next.js app with magic-link sign-in: paste a resume, review the extracted skills, set filters (track, location, remote, minimum pay). 2026-12-14: the profile page is built (D-057); the web sign-in pages are still to do (backend done, D-055)
+- [ ] Next.js app with magic-link sign-in: paste a resume, review the extracted skills, set filters (track, location, remote, minimum pay). 2026-12-14: profile page (D-057) and magic-link sign-in (D-055, D-059) built; not yet tried end to end in a browser
 - [x] Match feed (2026-12-14, D-057): each card shows the extracted fields, the "why it matches" note, and a link to the original posting
 - [x] Posting page: extracted fields with their evidence paragraphs highlighted (2026-12-14, D-057)
-- [ ] "What would I need to learn for this role?" streamed with the Vercel AI SDK, cached after the first generation
+- [x] "What would I need to learn for this role?" streamed with the Vercel AI SDK, cached after the first generation (2026-12-14, D-060)
 - [ ] Market page: skill frequency across all tracked postings, refreshed weekly (a live version of the 50-posting analysis). 2026-12-14: page built, computed per request rather than weekly (D-056)
-- [ ] Weekly email digest of new matches through Resend, sent by a worker job
-- [ ] Feedback on every card and email (good match, not relevant, applied, wrong field), stored with the prompt version that produced it (data model and `POST /feedback` built, D-037; UI buttons still to do)
+- [ ] Weekly email digest of new matches through Resend, sent by a worker job. 2026-12-14: `make digest` built (D-058); not scheduled yet and Resend never called for real
+- [ ] Feedback on every card and email (good match, not relevant, applied, wrong field), stored with the prompt version that produced it (data model and `POST /feedback` built, D-037; card buttons built 2026-12-14, D-059; email feedback links not built)
 
 **What you're learning**
 

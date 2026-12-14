@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { ExternalLink } from "@/components/external-link";
+import { LearnPanel } from "@/components/learn-panel";
 import { MatchSummary, PostingEvidence } from "@/components/posting-evidence";
 import { SignedOutState } from "@/components/states";
 import { getPosting, getSkillNames, SIGNED_OUT, unlessSignedOut } from "@/lib/api/client";
@@ -53,6 +54,9 @@ export default async function PostingPage({
         </p>
       </header>
       <MatchSummary posting={posting} skillNames={skillNames} />
+      {/* Only with current facts: the API answers 404 otherwise, and the note's [¶N]
+          citations link to the evidence paragraphs rendered below. */}
+      {posting.facts !== null && posting.factsFresh ? <LearnPanel postingId={posting.id} /> : null}
       <PostingEvidence posting={posting} skillNames={skillNames} />
     </article>
   );
