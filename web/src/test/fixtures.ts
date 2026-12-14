@@ -19,6 +19,7 @@ export function wireProfile(overrides: Record<string, unknown> = {}) {
       min_pay_usd: 150000,
     },
     has_resume: true,
+    digest_enabled: true,
     created_at: "2026-12-01T09:00:00Z",
     updated_at: "2026-12-02T10:30:00.123456+00:00",
     ...overrides,

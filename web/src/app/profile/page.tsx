@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
+import { DigestForm } from "@/components/digest-form";
 import { FiltersForm } from "@/components/filters-form";
 import { ProfileFactsForm } from "@/components/profile-facts-form";
 import { ResumeForm } from "@/components/resume-form";
@@ -8,7 +9,12 @@ import { SignedOutState } from "@/components/states";
 import { getProfile, getSkillNames, SIGNED_OUT, unlessSignedOut } from "@/lib/api/client";
 import { formatDate } from "@/lib/format";
 
-import { saveFactsAction, saveFiltersAction, uploadResumeAction } from "./actions";
+import {
+  saveDigestAction,
+  saveFactsAction,
+  saveFiltersAction,
+  uploadResumeAction,
+} from "./actions";
 
 export const metadata: Metadata = { title: "Profile" };
 
@@ -90,6 +96,17 @@ export default async function ProfilePage() {
           filters={profile.filters}
           action={saveFiltersAction}
         />
+      </Section>
+
+      <Section
+        id="digest-heading"
+        step={4}
+        title="Email"
+        intro="An email with postings that newly match you. Every email has a one-click unsubscribe link too."
+      >
+        {/* Not keyed by the value: a successful save changes it, and remounting would
+            wipe the "saved" message. The form tracks what it last saved itself. */}
+        <DigestForm enabled={profile.digestEnabled} action={saveDigestAction} />
       </Section>
     </div>
   );

@@ -12,8 +12,15 @@ vi.mock("next/headers", () => ({
 }));
 vi.mock("next/server", () => ({ connection: async () => undefined }));
 
-const { authHeaders, getProfile, postFeedback, requestMagicLink, signOut, verifyMagicLink } =
-  await import("./client");
+const {
+  authHeaders,
+  getProfile,
+  postFeedback,
+  requestMagicLink,
+  signOut,
+  updateProfile,
+  verifyMagicLink,
+} = await import("./client");
 const { ApiError } = await import("./errors");
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -153,5 +160,18 @@ describe("postFeedback", () => {
       corrected_value: "remote",
     });
     expect(sentHeaders()).toMatchObject({ Authorization: "Bearer s1" });
+  });
+});
+
+describe("updateProfile", () => {
+  it("PATCHes the digest setting as digest_enabled and reads it back", async () => {
+    cookieStore.set("jr_session", "s1");
+    fetchMock.mockResolvedValue(jsonResponse(200, wireProfile({ digest_enabled: false })));
+    const updated = await updateProfile({ digestEnabled: false });
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(String(url)).toBe("http://api.test/me/profile");
+    expect(init?.method).toBe("PATCH");
+    expect(JSON.parse(String(init?.body))).toEqual({ digest_enabled: false });
+    expect(updated.digestEnabled).toBe(false);
   });
 });

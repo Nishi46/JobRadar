@@ -71,6 +71,7 @@ export const Profile = z.object({
   facts: ProfileFacts,
   filters: MatchFilters,
   hasResume: z.boolean(), // the resume text itself is never returned
+  digestEnabled: z.boolean(), // opted in to the new-matches email (D-058)
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });

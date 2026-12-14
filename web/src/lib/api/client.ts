@@ -164,7 +164,7 @@ export async function getMarketSkills(): Promise<MarketSkills> {
 
 // Each part given is replaced whole (docs/API.md), so callers send the full edited object.
 export async function updateProfile(
-  update: { facts: ProfileFacts } | { filters: MatchFilters },
+  update: { facts: ProfileFacts } | { filters: MatchFilters } | { digestEnabled: boolean },
 ): Promise<Profile> {
   return request("/me/profile", Profile, { method: "PATCH", body: update });
 }

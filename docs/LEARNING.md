@@ -19,6 +19,40 @@ One entry per work session, newest first. Claude appends an entry when you say "
 
 <!-- Entries go below this line, newest first -->
 
+## 2026-12-14 · M4 · Product built by parallel agents, end-to-end run, learn notes moved to OpenAI and stopped preaching
+
+**Built:** Two rounds of M4 by parallel agents (Delegate, at my request):
+- magic-link sign-in with sessions (D-059 area);
+- resume upload into the profile;
+- web pages: feed, profile, posting, market, sign-in;
+- feedback buttons;
+- the "what would I need to learn" streamed note (D-060);
+- the email digest with unsubscribe links (migrations 0008–0010).
+
+Then a real end-to-end run against both servers. `learn_gaps` v2 moved the note to OpenAI `gpt-6.2-sol`, and v3 skips soft skills.
+**Learned:**
+- *Unit tests share the author's assumptions.* The learn proxy's same-origin check compared against `request.url`, the server's own idea of its address. The tests built the request URL and the Origin from the same host, so they couldn't fail. The first real request (browser on 127.0.0.1, server calling itself localhost) got a 403. The fix compares against the host the browser addressed (`X-Forwarded-Host`, else `Host`). A deploy proxy would have hit the same bug.
+- *Failure paths are worth checking for real too.* The Anthropic account ran out of credits mid-run. The note route returned a clean 502, logged an `api_error` row at $0, and cached nothing, as designed.
+- *A Claude subscription doesn't pay for API calls.* The app's key bills Console credits. Claude Code usage is separate and can't be routed into my own app.
+- *Name the categories in the prompt instead of asking the model to judge them.* v3 lists the codes to skip (COMMS, OWN, PRODUCT) rather than saying "soft skills". The open alternative is to drop them in code, which is deterministic.
+- *Zero failures in a small sample proves little.* 0 leaks in 5 notes still allows a leak rate up to about 45% (95% upper bound). It shows leaks aren't common, not that they're rare.
+- *Cache keys make prompt changes safe.* Notes are keyed by prompt version, so v2 and v3 never serve each other's notes.
+**Mistakes:**
+- Two tests hardcoded the provider (`"anthropic"`) when they meant "the provider the prompt names", so a config change broke them. They now read it from the prompt.
+- My leak check (case-insensitive `OWN`) matched "your own workflow". Read the hits before counting them.
+- In the first prompt-iteration pick I nearly forgot the holdout rule. The fix was to exclude all 200 golden-set postings before sampling.
+**Predictions vs. reality:**
+- Learn call passes and the second call is a cache hit: right ($0.0058; the hit took 24 ms).
+- v3 skips all three soft skills and leads with MCP and TypeScript: right ($0.0054).
+- 0 of 5 leak, and the Recruiting Coordinator note says "no technical gaps": right ($0.021).
+**Open questions:**
+- Should soft skills be dropped in code rather than by a prompt rule?
+- Should a software engineer's feed ever show a Recruiting Coordinator posting? That's a matching problem, not a learn-note one.
+- A learn-note eval (leaks, citation faithfulness) before trusting any more prompt changes?
+- Go back to Haiku (about 12x cheaper) once there are credits?
+- Still unproven: the Anthropic stream, and the sign-in buttons in a real browser.
+**Interview story candidate?** yes: the Origin bug. Tests that build input and expectation from the same assumption can't catch a wrong assumption, and only a run in the real topology found it.
+
 ## 2026-12-14 · M3 · Hourly ingest runs, $0.59 catch-up extraction, planted negatives for the judge
 
 **Built:** Fixed the launchd agent, which still pointed at the old repo path; hourly ingest now runs. Removed the dead `liberate` board; it's disabled, not deleted. Added `make extract NEW=1` (D-051): it extracted the 695 never-extracted postings for $0.59 instead of re-extracting all 5,363 for about $4.60. Added `make plant` (D-052): gpt-6.2-sol changes one claim about the job in a real why-note, and the plant is mixed blind into the label queue in place of its original. Ran match runs 111/112, planted 12 notes, had a Claude subagent label all 40 notes, judged them with judge_why v2, and added LABELING J5 for "research" claims (D-053). Session spend about $0.79.

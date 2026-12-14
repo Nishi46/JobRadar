@@ -6,6 +6,7 @@ import { updateProfile, uploadResume } from "@/lib/api/client";
 import {
   type ActionState,
   describeActionError,
+  DigestInput,
   FactsInput,
   FiltersInput,
   invalidInput,
@@ -67,4 +68,24 @@ export async function saveFiltersAction(
   }
   refreshPages();
   return { status: "success", message: "Filters saved." };
+}
+
+export async function saveDigestAction(
+  _previous: ActionState,
+  input: unknown,
+): Promise<ActionState> {
+  const parsed = DigestInput.safeParse(input);
+  if (!parsed.success) return invalidInput(parsed.error);
+  try {
+    await updateProfile({ digestEnabled: parsed.data.enabled });
+  } catch (error) {
+    return describeActionError(error, "profile");
+  }
+  revalidatePath("/profile"); // the feed doesn't depend on this setting
+  return {
+    status: "success",
+    message: parsed.data.enabled
+      ? "Email on: we'll send you new matches."
+      : "Email off: we won't send you matches.",
+  };
 }

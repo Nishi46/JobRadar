@@ -43,9 +43,12 @@ export const FiltersInput = z.object({
   minPayUsd: NonNegativeInt.max(10_000_000).nullable(),
 });
 
+export const DigestInput = z.object({ enabled: z.boolean() });
+
 export type ResumeInput = z.infer<typeof ResumeInput>;
 export type FactsInput = z.infer<typeof FactsInput>;
 export type FiltersInput = z.infer<typeof FiltersInput>;
+export type DigestInput = z.infer<typeof DigestInput>;
 
 export type ActionState =
   | { status: "idle" }
