@@ -448,7 +448,7 @@ def relevance_mode() -> None:
 
 
 def judge_mode() -> None:
-    from jobradar.evals import judge
+    from jobradar.evals import judge, plant
 
     conn = _connect()
     if conn is None:
@@ -459,6 +459,8 @@ def judge_mode() -> None:
             return
         _, run_id = picked
         notes, changed = judge.load_notes(conn, [run_id])
+    # A planted posting shows only its planted copy, mixed in blind (D-052).
+    notes = plant.label_queue(notes, plant.read_planted())
     if changed:
         # Same rule as the judge: a note about text that has since changed can't be
         # checked against what the ranker read, so neither the judge nor you label it.
@@ -468,7 +470,7 @@ def judge_mode() -> None:
         return
 
     labels = io.read_jsonl(judge.JUDGE_LABELS_PATH, judge.JudgeLabel)
-    keys = [judge.judge_key(n.match_run_id, n.posting_id) for n in notes]
+    keys = [n.key for n in notes]
     done = sum(1 for k in keys if k in labels)
     st.progress(done / len(keys), text=f"{done}/{len(keys)} labeled")
     st.caption(

@@ -82,16 +82,23 @@ def output(faithful: bool, claims: list[str], reason: str = "Paragraph 2 says so
 
 def test_judge_key_round_trips() -> None:
     assert judge_key(3, 11) == "3:11"
-    assert parse_judge_key("3:11") == (3, 11)
+    assert parse_judge_key("3:11") == (3, 11, None)
 
 
-def test_judge_label_rejects_a_malformed_key() -> None:
+def test_planted_judge_key_round_trips() -> None:
+    assert judge_key(3, 11, plant=2) == "3:11:p2"
+    assert parse_judge_key("3:11:p2") == (3, 11, 2)
+
+
+@pytest.mark.parametrize("key", ["ashby:acme:1", "3:11:2", "3:11:p0", "3:11:px", "3:11:p1:p2"])
+def test_judge_label_rejects_a_malformed_key(key: str) -> None:
     with pytest.raises(ValidationError):
-        JudgeLabel(key="ashby:acme:1", faithful=True, labeled_at=NOW)
+        JudgeLabel(key=key, faithful=True, labeled_at=NOW)
 
 
 def test_verdict_key_includes_the_judge_prompt_version() -> None:
     assert verdict_key("judge_why", 2, 3, 11) == "judge_why.v2:3:11"
+    assert verdict_key("judge_why", 2, 3, 11, plant=1) == "judge_why.v2:3:11:p1"
 
 
 # --- prompt and input ------------------------------------------------------------------
@@ -169,6 +176,16 @@ def test_judge_note_returns_a_verdict() -> None:
     assert out.verdict.faithful is True
     assert out.verdict.llm_run_id is None
     assert out.verdict.content_hash == "hash-1"
+
+
+def test_judge_note_on_a_planted_note_keys_the_verdict_by_the_plant() -> None:
+    provider = FakeProvider([llm_result(parsed=output(False, ["requires Go"]))])
+    prompt = load_prompt(PROMPT_NAME)
+    out = judge_note(provider, prompt, note(plant=1, why="Requires Go."))
+    assert out.verdict is not None
+    assert out.verdict.key == f"judge_why.v{prompt.version}:3:11:p1"
+    assert (out.verdict.plant, out.verdict.note_key) == (1, "3:11:p1")
+    assert provider.calls[0].user.count("Requires Go.") == 1
 
 
 def test_judge_note_invalid_output_gives_no_verdict() -> None:
@@ -256,11 +273,14 @@ def test_confusion_and_unfaithful_recall_precision() -> None:
     assert unfaithful_recall([(True, True)]) is None
 
 
-def _verdict(run: int, posting: int, faithful: bool, version: int = 1) -> JudgeVerdict:
+def _verdict(
+    run: int, posting: int, faithful: bool, version: int = 1, plant: int | None = None
+) -> JudgeVerdict:
     return JudgeVerdict(
-        key=verdict_key("judge_why", version, run, posting),
+        key=verdict_key("judge_why", version, run, posting, plant=plant),
         match_run_id=run,
         posting_id=posting,
+        plant=plant,
         prompt_name="judge_why",
         prompt_version=version,
         model="claude-sonnet-5-5",
@@ -293,6 +313,30 @@ def test_calibrate_pairs_labels_with_one_prompt_versions_verdicts() -> None:
     assert cal.meets_target is True
     text = format_calibration(cal)
     assert "MEETS" in text and "make judge ARGS=--labeled" in text
+
+
+def test_calibrate_keeps_a_planted_note_apart_from_its_original() -> None:
+    planted = judge_key(1, 2, plant=1)
+    labels = {
+        "1:1": JudgeLabel(key="1:1", faithful=True, labeled_at=NOW),
+        planted: JudgeLabel(key=planted, faithful=False, labeled_at=NOW),
+    }
+    verdicts = {
+        v.key: v
+        for v in [_verdict(1, 1, True), _verdict(1, 2, True), _verdict(1, 2, False, plant=1)]
+    }
+    cal = calibrate(labels, verdicts, prompt_name="judge_why", prompt_version=1, n_boot=50)
+    assert cal.n_pairs == 2
+    assert cal.confusion["human_unfaithful/judge_unfaithful"] == 1
+    assert cal.confusion["human_unfaithful/judge_faithful"] == 0
+    # Plants reported apart from real notes (D-052): one plant, you and the judge flag it.
+    assert (cal.plants.labeled, cal.plants.human_unfaithful, cal.plants.judge_unfaithful) == (
+        1,
+        1,
+        1,
+    )
+    assert cal.real_kappa.n == 1
+    assert "planted notes: 1 labeled" in format_calibration(cal)
 
 
 def test_calibrate_with_undefined_kappa_says_so() -> None:

@@ -16,6 +16,22 @@ Every non-obvious technical choice: a library, a schema shape, a metric, a thres
 
 ---
 
+## D-052 · 2026-12-14 · Planted unfaithful why-notes for judge calibration: written by OpenAI, labeled blind in the queue
+
+**Context:** D-050 needs more negatives before judge_why v2 can be trusted: 3 of 60 real notes are unfaithful, so one note flipping moves kappa by 0.2–0.4.
+**Options considered:**
+- Who writes the plants: an OpenAI model (the re-ranker's family; about $0.001 a plant); fixed code rules (free and reproducible, but few edit types and easy to spot); Claude in the session (free, but Claude writing negatives for a Claude judge adds self-agreement).
+- How they're labeled: mixed blind into my label queue, where my label counts; or unfaithful by construction (faster, but an edit that misses would be labeled wrong).
+**Decision:**
+- `plant_unfaithful` v1 (gpt-6.2-sol, effort low) changes exactly one claim about the job. It returns a span and a replacement; code applies the edit only when the span occurs exactly once in the note.
+- Plants live in `evals/private/planted_notes.jsonl` with keys `<run>:<posting>:p<N>`, never in `matches`.
+- The judge judges real notes and plants. The label tool shows a planted posting's plant *instead of* its original, so the two are never side by side.
+- llm_runs gets a `plant` purpose (migration 0007).
+**Why:** Plants should look like real re-ranker mistakes, and the Claude judge shouldn't be grading Claude's phrasing. Blind labeling keeps calibration about my judgment, and catches plants that missed. The span-and-replacement form guarantees one localized change.
+**Caveat:** Plants are a different distribution from real mistakes (one clean edit each), so they test whether the judge catches clear unsupported claims, not its subtle calls. Report agreement on real notes and on plants separately.
+**Caveat (overlap, accepted 2026-12-14):** Fresh match runs 111 (`me`) and 112 (`synth-ml`) gave 40 newly written notes. But 31 of their 40 postings were already in the 60-note set that judge_why v2's rules were written from: 14 in run 111 and 17 in run 112. The note text is new; the postings and their cited paragraphs mostly aren't. So this set is less independent than D-050 asked for, and agreement on it may be optimistic. Accepted to keep the cost and labeling load down. A new synthetic profile aimed at different roles would remove the overlap (about $0.05 plus 20 more labels).
+**Run (2026-12-14):** 12 plants, 6 per run: years ×4, skill ×4, level ×3, role_type ×1. None for remote, location or pay. Cost: match runs $0.077, planting $0.027.
+
 ## D-051 · 2026-12-13 · Extract only never-extracted postings after a prompt bump (`make extract NEW=1`); older facts stay
 
 **Context:** After `extract_posting` v5, every open posting counted as stale: 4,668 had v1 facts and 695 had none (about $4–4.60 to re-extract all). Haiku 5.5 is already the cheapest Claude model, and 65% of the v1 postings are track `other` only, which matching demotes to 0.25 (D-022).

@@ -102,6 +102,7 @@ Fill these in as they're created in M0.
 - `make eval-match PROFILE=N`: NDCG@10 and precision@5 from relevance labels
 - `make judge`: LLM judge on "why it matches" notes (costs money)
 - `make judge-calibrate`: Cohen's kappa between the judge and my hand labels
+- `make plant ARGS="--run-id N --per-run K"`: plant one unfaithful claim in K why-notes per run, for judge calibration (costs money; D-052)
 - `make lint`: lint and type-check both `pipeline/` and `web/`
 
 ## Decisions

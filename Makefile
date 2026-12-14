@@ -6,7 +6,7 @@ export
 COMPOSE := docker compose -f infra/docker-compose.yml
 
 .PHONY: dev down seed poll work ingest extract match profile cost test test-db test-web lint lint-pipeline lint-web eval eval-holdout \
-	golden-sample golden-snapshot label prelabel eval-gate anchoring error-analysis eval-match judge judge-calibrate \
+	golden-sample golden-snapshot label prelabel eval-gate anchoring error-analysis eval-match judge judge-calibrate plant \
 	api
 
 # Start Postgres, wait for its healthcheck, then apply migrations.
@@ -157,3 +157,8 @@ judge:
 
 judge-calibrate:
 	cd pipeline && uv run python -m jobradar.evals.judge calibrate $(ARGS)
+
+# Planted unfaithful notes for judge calibration (D-052; costs money):
+# make plant ARGS="--run-id 111 --run-id 112 --per-run 6"
+plant:
+	cd pipeline && uv run python -m jobradar.evals.plant $(ARGS)

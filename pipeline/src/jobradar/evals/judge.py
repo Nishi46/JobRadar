@@ -42,6 +42,7 @@ from real profiles.
 
 import argparse
 import logging
+import re
 import statistics
 import sys
 from collections.abc import Mapping, Sequence
@@ -76,22 +77,35 @@ KAPPA_TARGET = 0.6
 # --- keys and records ------------------------------------------------------------------
 
 
-def judge_key(match_run_id: int, posting_id: int) -> str:
-    """Identity of one note: a (match run, posting) pair. Database ids, which is fine
-    here: notes only exist in this database (unlike the golden set, nothing about them
-    needs to survive a re-ingest)."""
-    return f"{match_run_id}:{posting_id}"
+def judge_key(match_run_id: int, posting_id: int, plant: int | None = None) -> str:
+    """Identity of one note: a (match run, posting) pair, plus `:pN` for the N-th planted
+    copy of that note (evals/plant.py). Database ids, which is fine here: notes only
+    exist in this database (unlike the golden set, nothing about them needs to survive a
+    re-ingest)."""
+    base = f"{match_run_id}:{posting_id}"
+    return base if plant is None else f"{base}:p{plant}"
 
 
-def parse_judge_key(key: str) -> tuple[int, int]:
-    run, sep, posting = key.partition(":")
-    if not sep or not run.isdigit() or not posting.isdigit():
-        raise ValueError(f"judge key {key!r} is not '<match_run_id>:<posting_id>'")
-    return int(run), int(posting)
+_JUDGE_KEY = re.compile(r"^(?P<run>[0-9]+):(?P<posting>[0-9]+)(?::p(?P<plant>[1-9][0-9]*))?$")
 
 
-def verdict_key(prompt_name: str, prompt_version: int, match_run_id: int, posting_id: int) -> str:
-    return f"{prompt_name}.v{prompt_version}:{judge_key(match_run_id, posting_id)}"
+def parse_judge_key(key: str) -> tuple[int, int, int | None]:
+    """(match_run_id, posting_id, plant or None)."""
+    m = _JUDGE_KEY.match(key)
+    if m is None:
+        raise ValueError(f"judge key {key!r} is not '<match_run_id>:<posting_id>[:p<N>]'")
+    plant = m["plant"]
+    return int(m["run"]), int(m["posting"]), None if plant is None else int(plant)
+
+
+def verdict_key(
+    prompt_name: str,
+    prompt_version: int,
+    match_run_id: int,
+    posting_id: int,
+    plant: int | None = None,
+) -> str:
+    return f"{prompt_name}.v{prompt_version}:{judge_key(match_run_id, posting_id, plant)}"
 
 
 class JudgeLabel(BaseModel):
@@ -127,6 +141,7 @@ class JudgeVerdict(BaseModel):
     key: str  # verdict_key(...)
     match_run_id: int
     posting_id: int
+    plant: int | None = None  # set when the note judged was a planted copy
     prompt_name: str
     prompt_version: int
     model: str
@@ -139,7 +154,7 @@ class JudgeVerdict(BaseModel):
 
     @property
     def note_key(self) -> str:
-        return judge_key(self.match_run_id, self.posting_id)
+        return judge_key(self.match_run_id, self.posting_id, self.plant)
 
 
 def read_judge_labels(path: Path = JUDGE_LABELS_PATH) -> dict[str, JudgeLabel]:
@@ -170,10 +185,12 @@ class NoteToJudge:
     paragraphs: list[dict[str, Any]]  # postings.paragraphs
     why: str
     why_evidence: list[int]
+    # Set on a planted copy (evals/plant.py): same posting and citations, `why` edited.
+    plant: int | None = None
 
     @property
     def key(self) -> str:
-        return judge_key(self.match_run_id, self.posting_id)
+        return judge_key(self.match_run_id, self.posting_id, self.plant)
 
 
 def _format_pay(ranges: Sequence[Mapping[str, Any]]) -> str:
@@ -290,9 +307,12 @@ def judge_note(
             annotate_run(conn, run_id, outcome="invalid", error=problem or "invalid")
         return JudgeOutcome(None, "invalid", result.cost_usd, problem)
     verdict = JudgeVerdict(
-        key=verdict_key(prompt.name, prompt.version, note.match_run_id, note.posting_id),
+        key=verdict_key(
+            prompt.name, prompt.version, note.match_run_id, note.posting_id, note.plant
+        ),
         match_run_id=note.match_run_id,
         posting_id=note.posting_id,
+        plant=note.plant,
         prompt_name=prompt.name,
         prompt_version=prompt.version,
         model=result.model,
@@ -331,7 +351,9 @@ def run_judge(
     existing = read_verdicts(verdicts_path)
     summary = RunSummary()
     for note in notes:
-        key = verdict_key(prompt.name, prompt.version, note.match_run_id, note.posting_id)
+        key = verdict_key(
+            prompt.name, prompt.version, note.match_run_id, note.posting_id, note.plant
+        )
         if key in existing and not force:
             summary.already += 1
             continue
@@ -467,6 +489,18 @@ def unfaithful_precision(pairs: Sequence[Pair]) -> float | None:
     return statistics.fmean(right) if right else None
 
 
+class PlantCheck(BaseModel):
+    """Planted notes (evals/plant.py) among the labeled pairs. Each plant was meant to be
+    unfaithful; these counts show whether the edits landed (you flagged them) and
+    whether the judge caught them."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    labeled: int
+    human_unfaithful: int
+    judge_unfaithful: int
+
+
 class Calibration(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -481,6 +515,10 @@ class Calibration(BaseModel):
     unfaithful_precision: float | None
     confusion: dict[str, int]
     meets_target: bool | None  # kappa point estimate >= KAPPA_TARGET; None if undefined
+    # Plants are one clean edit each, an easier case than real mistakes (D-052), so
+    # kappa on the real notes alone is reported too.
+    real_kappa: MetricValue
+    plants: PlantCheck
 
 
 def calibrate(
@@ -499,13 +537,17 @@ def calibrate(
         if v.prompt_name == prompt_name and v.prompt_version == prompt_version
     }
     pairs: list[Pair] = []
+    real: list[Pair] = []
+    planted: list[Pair] = []
     missing: list[str] = []
     for key in sorted(labels):
         verdict = by_note.get(key)
         if verdict is None:
             missing.append(key)
-        else:
-            pairs.append((labels[key].faithful, verdict.faithful))
+            continue
+        pair = (labels[key].faithful, verdict.faithful)
+        pairs.append(pair)
+        (real if verdict.plant is None else planted).append(pair)
     kappa = bootstrap_ci(pairs, cohens_kappa, n_boot=n_boot, seed=seed)
     return Calibration(
         prompt_name=prompt_name,
@@ -519,6 +561,12 @@ def calibrate(
         unfaithful_precision=unfaithful_precision(pairs),
         confusion=confusion(pairs),
         meets_target=None if kappa.value is None else kappa.value >= KAPPA_TARGET,
+        real_kappa=bootstrap_ci(real, cohens_kappa, n_boot=n_boot, seed=seed),
+        plants=PlantCheck(
+            labeled=len(planted),
+            human_unfaithful=sum(not h for h, _ in planted),
+            judge_unfaithful=sum(not j for _, j in planted),
+        ),
     )
 
 
@@ -546,6 +594,14 @@ def format_calibration(c: Calibration) -> str:
         row = [c.confusion[f"human_{human}/judge_{j}"] for j in ("faithful", "unfaithful")]
         lines.append(f"{'human ' + human:<22}{row[0]:>16}{row[1]:>18}")
     lines.append("")
+    if c.plants.labeled:
+        p = c.plants
+        lines += [
+            f"planted notes: {p.labeled} labeled; you marked {p.human_unfaithful} unfaithful, "
+            f"the judge flagged {p.judge_unfaithful}",
+            f"kappa on real notes only  {_fmt_metric(c.real_kappa)}",
+            "",
+        ]
     if c.missing_verdicts:
         lines.append(
             f"{len(c.missing_verdicts)} labeled note(s) have no verdict yet: "
@@ -576,6 +632,7 @@ def format_calibration(c: Calibration) -> str:
 
 def _cmd_run(args: argparse.Namespace) -> None:
     from jobradar.db import connect
+    from jobradar.evals.plant import read_planted, with_plants
     from jobradar.llm.registry import get_provider
     from jobradar.tracing import init_tracing
 
@@ -590,6 +647,7 @@ def _cmd_run(args: argparse.Namespace) -> None:
             wanted = None
             run_ids = args.run_id or latest_ok_runs(conn)
         notes, changed = load_notes(conn, run_ids)
+        notes = with_plants(notes, read_planted())
         if wanted is not None:
             notes = [n for n in notes if n.key in wanted]
         for key in changed:
