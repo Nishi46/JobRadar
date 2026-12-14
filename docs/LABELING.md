@@ -240,6 +240,12 @@ Line-drawing rules (decided 2026-12-13, D-049):
 - **J4** A paraphrase that keeps the cited meaning is `yes`: "remote" from a cited
   "remote-first" paragraph, "cloud skills" for a Kubernetes paragraph, "context
   engineering" for "give agents the structured context". "5+ years" is a five-year minimum.
+- **J5** (decided 2026-12-14, D-053) Calling the job research ("a research role", "the
+  research work") is `yes` when the header or cited text names research (a Research title or
+  department, "applied research", experiments, developing new methods), or when the main cited
+  work is training models or new ML methods (decision 3). It is `no` when the header and cited
+  text describe a product engineering role in which training is one duty among deploying,
+  building pipelines and integrating models into the product, and research isn't mentioned.
 
 ## Decisions (2026-11-29)
 

@@ -16,6 +16,14 @@ Every non-obvious technical choice: a library, a schema shape, a metric, a thres
 
 ---
 
+## D-053 · 2026-12-14 · LABELING J5: when a "research" claim about a job is supported
+
+**Context:** The judge flagged 2 notes in runs 111/112 that the subagent labeled faithful (D-052). One, 112:1942, is a judge scope error: it read "your cloud experience aligns with the preferred MLOps background" (fit, out of scope) as a job claim. The other, 112:3222, calls a Reducto Machine Learning Engineer job "the research work". The rules didn't settle it: J2 points to `no`, while decision 3 (training models counts as research) points to `yes`.
+**Options considered:** Rule 3222 alone (fast, but moves a label toward the judge after seeing its reason, the D-050 pattern); write a general rule first and apply it to every labeled note.
+**Decision:** J5 in LABELING. A research claim is `yes` when the header or cited text names research (a Research title or department, "applied research", experiments, new methods), or when the main cited work is training models or new ML methods. It is `no` for a product engineering role where training is one duty among deploying, pipelines and product integration, and research isn't mentioned. Written by Claude at my request and applied by Claude (reasons prefixed `[user rule J5 2026-12-14, applied by Claude]`).
+**Applied to all labeled notes:** 10 judgeable notes make a research claim. Under J5, 9 keep their label: Research Engineer titles, "applied research role", an R&D department with experiments, and 2 plants that were already unfaithful. Only 112:3222 changes, faithful → unfaithful. 110:3171 also makes one, but its posting has changed since its run, so it can't be checked; it's skipped by the judge.
+**Caveat:** J5 was decided after seeing the judge's reason on 3222, so it's another rule fitted toward the judge (like J1–J4). The flip moved the runs 111/112 calibration from kappa 0.890 [0.717, 1.000] to **0.946 [0.826, 1.000]**, and real notes only from 0.472 [0.000, 1.000] to 0.781 [0.000, 1.000] (n=28, now 2 unfaithful). One remaining disagreement, 112:1942, is a judge error. The judge still may not gate anything (D-052: self-agreement labels).
+
 ## D-052 · 2026-12-14 · Planted unfaithful why-notes for judge calibration: written by OpenAI, labeled blind in the queue
 
 **Context:** D-050 needs more negatives before judge_why v2 can be trusted: 3 of 60 real notes are unfaithful, so one note flipping moves kappa by 0.2–0.4.
@@ -31,6 +39,15 @@ Every non-obvious technical choice: a library, a schema shape, a metric, a thres
 **Caveat:** Plants are a different distribution from real mistakes (one clean edit each), so they test whether the judge catches clear unsupported claims, not its subtle calls. Report agreement on real notes and on plants separately.
 **Caveat (overlap, accepted 2026-12-14):** Fresh match runs 111 (`me`) and 112 (`synth-ml`) gave 40 newly written notes. But 31 of their 40 postings were already in the 60-note set that judge_why v2's rules were written from: 14 in run 111 and 17 in run 112. The note text is new; the postings and their cited paragraphs mostly aren't. So this set is less independent than D-050 asked for, and agreement on it may be optimistic. Accepted to keep the cost and labeling load down. A new synthetic profile aimed at different roles would remove the overlap (about $0.05 plus 20 more labels).
 **Run (2026-12-14):** 12 plants, 6 per run: years ×4, skill ×4, level ×3, role_type ×1. None for remote, location or pay. Cost: match runs $0.077, planting $0.027.
+**Labels (user's choice, 2026-12-14):** A Claude subagent labeled all 40 blind, reading only LABELING's judge section and an anonymized queue (ids N01–N40, plants in place of their originals). It never saw the judge prompt, any verdicts, or the plant file. Reasons are prefixed `[claude-subagent]`. So this is self-agreement again (a Claude labeler and a Claude judge), and D-050's bar of at least 20 notes labeled blind by me is **not** met. The subagent flagged 12 of 12 plants and 1 of the 28 real notes.
+**Result (judge_why v2 unchanged, 40 new notes, runs 111/112):**
+- All 40: kappa **0.890 [0.717, 1.000]**, raw agreement 0.950 [0.875, 1.000]. Catches 13 of 13 unfaithful; 13 of its 15 flags are right.
+- Plants: the judge flagged 12 of 12.
+- Real notes only: kappa **0.472 [0.000, 1.000]** (n=28, 1 unfaithful). The judge made 2 false flags (112:1942, 112:3222) and no misses.
+- The interval clearing 0.6 comes from the plants. On real notes the evidence is still thin: 1 negative, and 2 false flags out of 28.
+- My predictions: kappa 0.7 (got 0.890), 10 of 12 plants caught (got 12), interval below 0.6 (got 0.717).
+- Spend: judge $0.0970.
+**Status:** The judge reliably catches a clear one-claim edit. It still may **not** gate anything. The labels are self-agreement, and its false-flag rate on real notes (2 of 28) is unexplained. Next: read the 2 false flags (wording rule or real labeler miss?); I label at least 20 notes blind.
 
 ## D-051 · 2026-12-13 · Extract only never-extracted postings after a prompt bump (`make extract NEW=1`); older facts stay
 
