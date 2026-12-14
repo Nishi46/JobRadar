@@ -20,7 +20,8 @@ For each profile with an email and `digest_enabled` (or just `--profile`):
 
 What the email holds (CLAUDE.md): title, company, locations, pay when known, the note,
 and links to our posting page and the original. Never description text: the posting
-belongs to the employer.
+belongs to the employer. Under each posting, signed "Good match" / "Not relevant" links
+(`feedback_url`) record feedback without signing in (api/digest_routes.py).
 
 Unsubscribe without signing in: the link carries the profile id and an HMAC-SHA256 of
 it under JOBRADAR_DIGEST_SECRET (`unsubscribe_token`), checked in constant time by
@@ -62,8 +63,18 @@ DEFAULT_LIMIT = 10
 # 32 characters: what `secrets.token_urlsafe(24)` or more gives, far past guessable.
 MIN_SECRET_LENGTH = 32
 SECRET_ENV = "JOBRADAR_DIGEST_SECRET"
-# Domain separation: the same secret can never sign anything else by accident.
+# Domain separation: the same secret can never sign anything else by accident, and an
+# unsubscribe token can't be replayed as a feedback token or the other way round.
 _TOKEN_CONTEXT = b"jobradar-digest-unsubscribe:"
+_FEEDBACK_CONTEXT = b"jobradar-digest-feedback:"
+# What an email link can say about a match. Not `applied` (the email isn't where that
+# happens) and not `wrong_field` (it needs a field and a value: the posting page asks).
+EmailFeedbackKind = Literal["good_match", "not_relevant"]
+EMAIL_FEEDBACK_KINDS: tuple[EmailFeedbackKind, ...] = ("good_match", "not_relevant")
+FEEDBACK_LABEL: dict[EmailFeedbackKind, str] = {
+    "good_match": "Good match",
+    "not_relevant": "Not relevant",
+}
 
 Rematch = Callable[[psycopg.Connection[Any], str], object]
 
@@ -72,17 +83,48 @@ class DigestConfigError(Exception):
     """The digest can't run with this configuration."""
 
 
-# --- unsubscribe token -----------------------------------------------------------------
+# --- signed links (unsubscribe, feedback) ----------------------------------------------
 
 
 def unsubscribe_token(secret: bytes, profile_id: int) -> str:
     return hmac.new(secret, _TOKEN_CONTEXT + str(profile_id).encode(), hashlib.sha256).hexdigest()
 
 
-def check_unsubscribe_token(secret: bytes, profile_id: int, token: str) -> bool:
-    expected = unsubscribe_token(secret, profile_id)
+def _same(expected: str, token: str) -> bool:
     # compare_digest on str needs ASCII; compare bytes so any input is just "wrong".
     return hmac.compare_digest(expected.encode(), token.encode("utf-8", "replace"))
+
+
+def check_unsubscribe_token(secret: bytes, profile_id: int, token: str) -> bool:
+    return _same(unsubscribe_token(secret, profile_id), token)
+
+
+def feedback_token(
+    secret: bytes, profile_id: int, posting_id: int, match_run_id: int, kind: str
+) -> str:
+    msg = f"{profile_id}:{posting_id}:{match_run_id}:{kind}".encode()
+    return hmac.new(secret, _FEEDBACK_CONTEXT + msg, hashlib.sha256).hexdigest()
+
+
+def check_feedback_token(
+    secret: bytes, profile_id: int, posting_id: int, match_run_id: int, kind: str, token: str
+) -> bool:
+    return _same(feedback_token(secret, profile_id, posting_id, match_run_id, kind), token)
+
+
+def feedback_url(
+    api_url: str, secret: bytes, profile_id: int, posting_id: int, match_run_id: int, kind: str
+) -> str:
+    query = urlencode(
+        {
+            "p": profile_id,
+            "j": posting_id,
+            "r": match_run_id,
+            "k": kind,
+            "t": feedback_token(secret, profile_id, posting_id, match_run_id, kind),
+        }
+    )
+    return f"{api_url.rstrip('/')}/digest/feedback?{query}"
 
 
 def unsubscribe_url(api_url: str, secret: bytes, profile_id: int) -> str:
@@ -256,6 +298,10 @@ def render_digest(
     ]
     for i, it in enumerate(items, start=1):
         page = posting_page_url(cfg.web_url, it.posting_id, match_run_id)
+        votes = {
+            k: feedback_url(cfg.api_url, cfg.secret, profile_id, it.posting_id, match_run_id, k)
+            for k in EMAIL_FEEDBACK_KINDS
+        }
         original = _safe_link(it.url)
         meta = " · ".join(
             x for x in (", ".join(it.locations) or None, it.pay or "pay not published") if x
@@ -266,18 +312,23 @@ def render_digest(
             f"   Why it matches: {it.why}",
             f"   Details: {page}",
             *([f"   Original posting: {original}"] if original else []),
+            *(f"   {FEEDBACK_LABEL[k]}: {votes[k]}" for k in EMAIL_FEEDBACK_KINDS),
             "",
         ]
         e = html.escape
         links = f'<a href="{e(page)}">Details</a>'
         if original:
             links += f' · <a href="{e(original)}">Original posting</a>'
+        vote_links = " · ".join(
+            f'<a href="{e(votes[k])}">{FEEDBACK_LABEL[k]}</a>' for k in EMAIL_FEEDBACK_KINDS
+        )
         html_parts.append(
             '<div style="margin:0 0 20px">'
             f'<p style="margin:0"><strong>{i}. {e(it.title)}</strong> — {e(it.company)}</p>'
             f'<p style="margin:2px 0;color:#555">{e(meta)}</p>'
             f'<p style="margin:2px 0">Why it matches: {e(it.why)}</p>'
             f'<p style="margin:2px 0">{links}</p>'
+            f'<p style="margin:2px 0;font-size:13px">Was this useful? {vote_links}</p>'
             "</div>"
         )
     text_parts += [

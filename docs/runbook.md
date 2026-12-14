@@ -193,6 +193,38 @@ Before committing, check `git status` shows nothing under the gitignored folders
 - `alembic downgrade` below 0005 refuses while `feedback` has rows. Export them first; never delete feedback to make a downgrade pass (it is future eval data, D-037).
 - Web: `cd web && nvm use && npm ci && npm run dev`, with `JOBRADAR_API_URL=http://127.0.0.1:8000` (see `web/.env.example`).
 
+## Weekly digest (M4, scheduled locally, not installed)
+
+`infra/launchd/com.jobradar.digest.plist` runs every Monday at 09:00 local time:
+1. `make extract NEW=1 LIMIT=3000`: facts for postings never extracted. Haiku costs about $0.0006 a posting, so roughly $1–1.5 a week, $1.9 at most.
+2. `make digest MATCH=1`: re-matches every opted-in profile (about $0.04 each) and emails each one its new matches.
+
+It is **not installed**. Installing it sends real email and spends money every week. As of 2026-12-14 it would send nothing, for these reasons:
+
+**Prerequisites, all needed before installing:**
+- **Anthropic credits.** Extraction is Haiku. Without credits each posting fails as `api_error` at $0 and the job still exits cleanly, so the digest goes out with only the postings extracted earlier. Check: `make cost`, or the latest `extract_posting` rows in `llm_runs`.
+- **Your profile has a real email address.** `me` and `synth-ml` have none, and the digest skips profiles without one. Sign in through the web app with your address; that creates a new profile, so copy your facts and filters over. Never leave the digest on for a synthetic address: `@example.com` doesn't accept mail, and bounces hurt the sender's reputation. Turn those profiles off on `/profile` or with `PATCH /me/profile {"digest_enabled": false}`.
+- **Resend.** Create an API key and verify a sender domain. `.env` already has the M4 block (added 2026-12-14, with a generated `JOBRADAR_DIGEST_SECRET` and `JOBRADAR_ENV=dev`). Fill in `RESEND_API_KEY` and `JOBRADAR_EMAIL_FROM` (e.g. `JobRadar <digest@your-verified-domain>`), then change `JOBRADAR_EMAIL_BACKEND=console` to `resend`. The Makefile loads `.env`, so launchd needs nothing else. Keep the secret stable: changing it breaks the unsubscribe and feedback links in every email already sent.
+- **Links.** Outside dev mode the digest refuses non-https links, because each email carries signed unsubscribe and feedback links. `.env` sets `JOBRADAR_ENV=dev` until M5 deploys the app, so the emails link to `localhost`: the links (unsubscribe and the "Good match" / "Not relevant" votes included) only work on this laptop while `make api` and the web app are running. Fine for emailing yourself; not for anyone else.
+- **Ingestion running** (`com.jobradar.ingest`), or there are no new postings to match.
+
+**Try it before installing.** These run the same steps by hand; the first two cost money:
+```
+make extract NEW=1 LIMIT=25          # small paid sample; check it says ok, not api_error
+make digest DRY=1 MATCH=1            # pays for matching, sends nothing; prints who would get mail
+make digest PROFILE=<you>            # one real email to yourself
+```
+
+**Install, check, stop:**
+```
+cp infra/launchd/com.jobradar.digest.plist ~/Library/LaunchAgents/
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.jobradar.digest.plist
+launchctl print gui/$(id -u)/com.jobradar.digest | grep -E 'state|last exit'
+tail -f ~/Library/Logs/jobradar-digest.log
+launchctl bootout gui/$(id -u)/com.jobradar.digest
+```
+`RunAtLoad` is false, so installing never sends mail by itself. A Monday missed while the laptop slept runs once after wake. The last log line is the summary, for example `digest: 1 profile(s), sent 1 email(s) with 7 posting(s); no new matches 0, stale run 0, no ok run 0, failed 0`. `failed` counts both a failed send and a failed re-match (the log line above it says which); a failed send is retried next week. `no ok run` means the profile has never had a successful match run. A posting is recorded in `digest_sends` only after its email is sent, so a crash mid-run never marks unsent postings as sent.
+
 ## Common incidents
 
 ### Provider outage or 429s / 5xx spike

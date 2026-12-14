@@ -16,7 +16,10 @@ from jobradar.digest import (
     DigestConfig,
     DigestConfigError,
     DigestItem,
+    check_feedback_token,
     check_unsubscribe_token,
+    feedback_token,
+    feedback_url,
     main,
     render_digest,
     run_digests,
@@ -132,6 +135,29 @@ def test_render_has_links_and_footer_and_no_description() -> None:
         "List-Unsubscribe": f"<{unsub}>",
         "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
     }
+
+
+def test_feedback_token_is_bound_to_every_part_and_not_an_unsubscribe_token() -> None:
+    token = feedback_token(SECRET, 7, 42, 99, "good_match")
+    assert check_feedback_token(SECRET, 7, 42, 99, "good_match", token)
+    for other in [(8, 42, 99, "good_match"), (7, 43, 99, "good_match"),
+                  (7, 42, 98, "good_match"), (7, 42, 99, "not_relevant")]:  # fmt: skip
+        assert not check_feedback_token(SECRET, *other, token)
+    assert not check_feedback_token(b"t" * 32, 7, 42, 99, "good_match", token)
+    assert not check_feedback_token(SECRET, 7, 42, 99, "good_match", "é" * 64)
+    # Separate contexts: neither link can be replayed as the other.
+    assert token != unsubscribe_token(SECRET, 7)
+    assert not check_unsubscribe_token(SECRET, 7, token)
+
+
+def test_render_has_a_feedback_link_per_posting_and_kind() -> None:
+    msg = render_digest([_item(), _item(posting_id=43)], CONFIG, 7, match_run_id=99)
+    for pid in (42, 43):
+        for kind in ("good_match", "not_relevant"):
+            url = feedback_url(CONFIG.api_url, SECRET, 7, pid, 99, kind)
+            assert url.startswith("https://api.example.com/digest/feedback?")
+            assert url in msg.text and url in msg.html.replace("&amp;", "&")
+    assert "Good match" in msg.html and "Not relevant" in msg.html
 
 
 def test_render_escapes_html_and_drops_non_http_links() -> None:

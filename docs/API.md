@@ -92,6 +92,16 @@ No sign-in: the link from the digest email is the credential (`p` = profile id, 
 - `400` for a missing, malformed or wrong `p`/`t`: one fixed page that says nothing about the profile.
 - `503` when the server has no `JOBRADAR_DIGEST_SECRET`.
 
+### `GET /digest/feedback?p=&j=&r=&k=&t=` · `POST /digest/feedback?p=&j=&r=&k=&t=&e=`
+
+The "Good match" / "Not relevant" links under each posting in the digest. No sign-in: `t` is an HMAC-SHA256 under `JOBRADAR_DIGEST_SECRET` over profile `p`, posting `j`, match run `r` and kind `k`, in a context separate from unsubscribe tokens. `k` is `good_match` or `not_relevant` only. HTML, `no-store`, `no-referrer`, like unsubscribe.
+
+- `GET` shows a confirmation button and records nothing (mail scanners). Its form posts back with `e`, a fresh event id for that page view.
+- `POST` records the vote with `record_feedback` (`source: "email"`, `match_run_id: r`, `client_event_id: e`), the same table and rules as `POST /feedback`. Resubmitting one page is deduplicated by `e`; a new click is a new vote, and the latest wins.
+- `400` for a bad or missing `p`/`j`/`r`/`k`/`t`, a `POST` without a UUID `e`, or `e` reused for a different vote.
+- `404` when the match no longer exists for that profile (re-matched away, or profile deleted); nothing is recorded.
+- `503` without the secret.
+
 ### `GET /healthz`
 
 `200 {"status": "ok"}` when the API can reach Postgres. No auth.
