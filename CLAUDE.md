@@ -85,7 +85,7 @@ Fill these in as they're created in M0.
 - `make api`: run the FastAPI app locally on 127.0.0.1:8000 with the dev auth stub (D-039)
 - `make seed`: load `pipeline/seed/companies.csv` into `boards` (safe to rerun)
 - `make poll` / `make work` / `make ingest`: enqueue due boards / process due jobs / both
-- `make extract [LIMIT=N]`: extract `PostingFacts` for stale postings through the queue (costs money; `LIMIT` caps it)
+- `make extract [LIMIT=N] [NEW=1]`: extract `PostingFacts` for stale postings through the queue (costs money; `LIMIT` caps it; `NEW=1` only never-extracted postings, D-051)
 - `make profile ARGS="create --name N --resume PATH ..."`: profile commands (`create`, `show`, `set-filters`, `set-skills`, `forget-resume`)
 - `make match PROFILE=N`: run matching for one profile and print the feed
 - `make cost`: LLM spend for the last 7 days from `llm_runs`

@@ -45,8 +45,10 @@ ingest: poll work
 # Extract PostingFacts for every stale posting (new, edited, or older prompt version),
 # through the job queue. Costs money: LIMIT caps how many postings are enqueued and run.
 #   make extract LIMIT=25
+# NEW=1 extracts only postings never extracted, keeping facts from edits and older
+# prompt versions (D-051):  make extract NEW=1
 extract:
-	cd pipeline && uv run python -m jobradar.extract_worker $(if $(LIMIT),--limit $(LIMIT))
+	cd pipeline && uv run python -m jobradar.extract_worker $(if $(LIMIT),--limit $(LIMIT)) $(if $(NEW),--new-only)
 
 # Run matching for one profile and print its feed:  make match PROFILE=me
 match:

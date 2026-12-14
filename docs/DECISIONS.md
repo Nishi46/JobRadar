@@ -16,6 +16,16 @@ Every non-obvious technical choice: a library, a schema shape, a metric, a thres
 
 ---
 
+## D-051 · 2026-12-13 · Extract only never-extracted postings after a prompt bump (`make extract NEW=1`); older facts stay
+
+**Context:** After `extract_posting` v5, every open posting counted as stale: 4,668 had v1 facts and 695 had none (about $4–4.60 to re-extract all). Haiku 5.5 is already the cheapest Claude model, and 65% of the v1 postings are track `other` only, which matching demotes to 0.25 (D-022).
+**Options considered:** Re-extract everything (~$4–4.60); skip v1 `other`-only postings (~$1.75–2.00); the Batches API at 50% off (~$2.00–2.30 for all, but new code on the queue and repair path); a title prefilter (cheapest, but a wrong rule hides real roles, against D-004); only the never-extracted postings (~$0.55).
+**Decision:** `--new-only` / `NEW=1` enqueues only postings with no `posting_facts` row. Postings with older-prompt facts, or edited since, keep their existing facts. The default `make extract` still re-extracts everything stale.
+**Why:** It's about 8x cheaper now, and new postings arrive at a few dozen a day, so ongoing cost stays at cents. The cost: matching mixes v1 and v5 facts (v5 is better on holdout seniority +0.132 and remote +0.103, D-048), and edited postings keep facts for their old text.
+**Revisit if:** match quality on older postings matters (re-extract the engineering-track v1 postings, ~$1.30), the next full re-extraction is due (then build the batch path), or edited postings show wrong pay or seniority.
+
+---
+
 ## D-050 · 2026-12-13 · judge_why v2 applies LABELING J1–J4; perfect agreement on the 60 notes, but not yet trusted to gate
 
 **Context:** judge_why v1 fell below the kappa bar (D-049); all its false flags were stricter wording calls than my rules J1–J4.

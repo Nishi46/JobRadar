@@ -76,6 +76,22 @@ def test_enqueue_limit_caps_the_sample(db: Conn, prompt: Prompt) -> None:
 
 
 @db_test
+def test_enqueue_new_only_skips_postings_with_older_facts(db: Conn, prompt: Prompt) -> None:
+    board = make_board(db)
+    new = make_posting(db, board, external_id="new")
+    old = make_posting(db, board, external_id="old")
+    db.execute(
+        "INSERT INTO posting_facts (posting_id, status, issues, content_hash, prompt_version) "
+        "VALUES (%s, 'failed', '[]', 'hash-1', %s)",
+        (old, prompt.version - 1),
+    )
+
+    assert enqueue_stale(db, prompt_version=prompt.version, new_only=True) == 1
+    queued = db.execute("SELECT posting_id FROM jobs WHERE kind = 'extract_posting'").fetchall()
+    assert queued == [(new,)]
+
+
+@db_test
 def test_ok_extraction_marks_the_job_done(db: Conn, posting_id: int, prompt: Prompt) -> None:
     enqueue_stale(db, prompt_version=prompt.version)
     job = claim(db)

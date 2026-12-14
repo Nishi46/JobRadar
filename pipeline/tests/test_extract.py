@@ -400,3 +400,6 @@ def test_stale_posting_ids(db: Conn) -> None:
     assert stale_posting_ids(db, prompt_version=1, limit=2) == [old_prompt, edited]
     # A prompt bump makes everything with facts stale again.
     assert set(stale_posting_ids(db, prompt_version=2)) == {no_facts, fresh, edited, old_prompt}
+    # new_only: never extracted at all; edited and older-prompt facts are left alone.
+    assert stale_posting_ids(db, prompt_version=2, new_only=True) == [no_facts]
+    assert stale_posting_ids(db, prompt_version=1, new_only=True, limit=0) == []

@@ -64,12 +64,15 @@ class JobResult:
 
 
 def enqueue_stale(
-    conn: psycopg.Connection[Any], *, prompt_version: int, limit: int | None = None
+    conn: psycopg.Connection[Any],
+    *,
+    prompt_version: int,
+    limit: int | None = None,
+    new_only: bool = False,
 ) -> int:
     """Queue an extract job for each stale posting (at most `limit`). Safe to rerun."""
-    return queue.enqueue_extract_jobs(
-        conn, stale_posting_ids(conn, prompt_version=prompt_version, limit=limit)
-    )
+    ids = stale_posting_ids(conn, prompt_version=prompt_version, limit=limit, new_only=new_only)
+    return queue.enqueue_extract_jobs(conn, ids)
 
 
 def process_job(
@@ -174,6 +177,11 @@ def main() -> None:
     parser.add_argument(
         "--enqueue-only", action="store_true", help="queue the jobs, don't run them"
     )
+    parser.add_argument(
+        "--new-only",
+        action="store_true",
+        help="only postings never extracted; keep facts from edits and older prompts (D-051)",
+    )
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
@@ -192,7 +200,9 @@ def main() -> None:
     # autocommit: every conn.transaction() block commits on its own, so llm_runs rows
     # and each posting's facts are durable as soon as they're written.
     with connect(autocommit=True) as conn:
-        n = enqueue_stale(conn, prompt_version=prompt.version, limit=args.limit)
+        n = enqueue_stale(
+            conn, prompt_version=prompt.version, limit=args.limit, new_only=args.new_only
+        )
         log.info("enqueued %d extract jobs", n)
         if args.enqueue_only:
             return

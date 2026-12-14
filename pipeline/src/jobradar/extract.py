@@ -115,6 +115,7 @@ _STALE = """
       AND (f.posting_id IS NULL
            OR f.content_hash <> p.content_hash
            OR f.prompt_version IS DISTINCT FROM %(prompt_version)s)
+      AND (NOT %(new_only)s OR f.posting_id IS NULL)
     ORDER BY p.first_seen, p.id
     LIMIT %(limit)s
 """
@@ -407,10 +408,20 @@ def extract_core(
 
 
 def stale_posting_ids(
-    conn: psycopg.Connection[Any], *, prompt_version: int, limit: int | None = None
+    conn: psycopg.Connection[Any],
+    *,
+    prompt_version: int,
+    limit: int | None = None,
+    new_only: bool = False,
 ) -> list[int]:
-    """Open postings that need extraction with this prompt version, oldest first."""
-    rows = conn.execute(_STALE, {"prompt_version": prompt_version, "limit": limit}).fetchall()
+    """Open postings that need extraction with this prompt version, oldest first.
+
+    `new_only` keeps just the postings that were never extracted: postings with facts
+    from an edit or an older prompt version keep those facts (D-051), which is how a
+    prompt bump avoids paying to re-extract every posting at once.
+    """
+    params = {"prompt_version": prompt_version, "limit": limit, "new_only": new_only}
+    rows = conn.execute(_STALE, params).fetchall()
     return [r[0] for r in rows]
 
 
