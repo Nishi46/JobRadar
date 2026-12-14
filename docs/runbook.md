@@ -26,11 +26,17 @@
 
 **Run it.** `make dev` (Postgres + migrations), `make seed` (CSV → `boards`), then `make ingest` (enqueue due boards, then process every job). One full cycle over 165 boards takes about 3.5 minutes, one board at a time.
 
-**Build history.** Add this to `crontab -e` so a cycle runs every hour; boards are only fetched when they are 6 hours stale (D-013):
+**Build history.** Run a cycle every hour; boards are only fetched when they are 6 hours stale (D-013). On macOS use the launchd agent in `infra/launchd/` rather than cron: cron has no Homebrew `PATH` (so `uv` isn't found) and skips runs while the laptop sleeps. (The cron line that used to be here was never installed; nothing was ingested from 2026-11-24 to 2026-12-13.)
 
 ```
-0 * * * * cd /Users/nishi/Documents/Projects/JobRadar && make ingest >> $HOME/jobradar-ingest.log 2>&1
+cp infra/launchd/com.jobradar.ingest.plist ~/Library/LaunchAgents/
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.jobradar.ingest.plist
+launchctl print gui/$(id -u)/com.jobradar.ingest | grep -E 'state|last exit'   # check
+tail -f ~/Library/Logs/jobradar-ingest.log                                      # watch
+launchctl bootout gui/$(id -u)/com.jobradar.ingest                              # stop
 ```
+
+It runs at load and then every hour. Docker (Postgres) must be running. The repo lives at `~/Code/JobRadar` (moved from `~/Documents/Projects/JobRadar` on 2026-12-13) because macOS blocks launchd jobs from `~/Documents` (`make: getcwd: Operation not permitted`); giving `/bin/zsh` Full Disk Access would also work but grants every background zsh script access to all files. If you move the repo, update the `cd` path in the plist and reinstall. `bootstrap` failing with `5: Input/output error` usually means the agent is already loaded (copying the plist can load it); check with `launchctl print`. Check it's working with `SELECT max(last_polled_at) FROM boards;`, which should be under ~7 hours old.
 
 **Health checks** (`docker compose -f infra/docker-compose.yml exec postgres psql -U jobradar`):
 

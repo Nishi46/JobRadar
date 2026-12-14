@@ -17,6 +17,9 @@ dist/
 node_modules/
 .next/
 
+# Session handoff notes between Claude sessions (local only)
+.handoff/
+
 # OS and editors
 .DS_Store
 .idea/

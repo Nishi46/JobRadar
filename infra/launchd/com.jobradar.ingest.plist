@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Hourly ingestion on macOS (docs/runbook.md "Build history"). launchd instead of cron:
+  cron has no Homebrew PATH (uv lives in /opt/homebrew/bin) and silently skips runs while
+  the laptop sleeps; a launchd StartInterval job runs again after wake.
+  Install:   cp infra/launchd/com.jobradar.ingest.plist ~/Library/LaunchAgents/
+             launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.jobradar.ingest.plist
+  Uninstall: launchctl bootout gui/$(id -u)/com.jobradar.ingest
+  Needs Docker (Postgres) running; boards are only fetched when 6 hours stale (D-013).
+  The repo must live outside ~/Documents, ~/Desktop and ~/Downloads: macOS blocks launchd
+  jobs from those folders ("getcwd: Operation not permitted").
+  Copying the file into ~/Library/LaunchAgents can load it by itself; if bootstrap then
+  fails with "5: Input/output error", it is already loaded (check with launchctl print).
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.jobradar.ingest</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/zsh</string>
+    <string>-c</string>
+    <string>cd /Users/nishi/Code/JobRadar &amp;&amp; echo "=== $(date -u +%Y-%m-%dT%H:%M:%SZ)" &amp;&amp; make ingest</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>StartInterval</key>
+  <integer>3600</integer>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>/Users/nishi/Library/Logs/jobradar-ingest.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/nishi/Library/Logs/jobradar-ingest.log</string>
+</dict>
+</plist>
