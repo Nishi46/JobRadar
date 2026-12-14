@@ -154,7 +154,7 @@ Make quality a number that can block a release. This is the milestone interviewe
 **Build: matching evals**
 
 - [ ] Relevance labels: rate the top 20 results for 5–10 real profiles (yours plus friends'), then compute NDCG@10 and precision@5 (code built 2026-11-29; needs labels): `make label` → Relevance, `make eval-match`, D-030
-- [ ] LLM-as-judge for whether each "why it matches" note is faithful to the posting; hand-label 50 notes first and report the judge's agreement with you (for example Cohen's kappa) before trusting it (code built 2026-11-29; needs labels): `make judge`, `make judge-calibrate`, D-031
+- [ ] LLM-as-judge for whether each "why it matches" note is faithful to the posting; hand-label 50 notes first and report the judge's agreement with you (for example Cohen's kappa) before trusting it (code built 2026-11-29; needs labels): `make judge`, `make judge-calibrate`, D-031. Progress 2026-12-14: 100 notes labeled, judge_why v2 kappa 0.946 [0.826, 1.000] on 40 fresh notes with 12 planted negatives (`make plant`, D-052, D-053; real notes alone 0.781 [0.000, 1.000]). **Not trusted yet:** the labels are a Claude subagent's, not mine. Remaining: I label at least 20 notes blind (D-050)
 
 **Build: the release gate**
 
@@ -173,7 +173,14 @@ Make quality a number that can block a release. This is the milestone interviewe
 
 **Status (2026-11-29):** code complete, 818 tests pass, ruff and mypy strict are clean. The golden set is drawn but unlabeled, so no metric has a value yet. Design choices are D-023 to D-032; the workflow is in `runbook.md` → M3 evals.
 
-**Done when:** a deliberately bad prompt change fails CI, and you have one before-and-after improvement backed by numbers. (Not yet: both need labels.)
+**Status (2026-12-14):**
+- Extraction evals done. extract_posting v5 is the latest prompt; holdout spent (D-048).
+- Judge: calibrated on subagent labels; trusting it needs my 20 blind labels (above).
+- Relevance labels: not started. They need real profiles (mine plus friends'), so they wait for M4 resume sign-up.
+- M3 closes when those two label sets exist. Everything else moves on to M4.
+- 953 tests pass.
+
+**Done when:** a deliberately bad prompt change fails CI, and you have one before-and-after improvement backed by numbers. Met 2026-12-13: the gate failed on prompts v2 and v3 for real regressions (D-046), and v1 → v4 is clearly better on 9 metrics with none worse (D-046).
 
 ## M4 — Product surface (Nov 23–25, about 6 hours)
 
