@@ -1,0 +1,26 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "pipeline": {
+      "root": "pipeline",
+      "framework": "fastapi",
+      "entrypoint": "main:app"
+    },
+    "web": {
+      "root": "web",
+      "framework": "nextjs",
+      "bindings": [
+        {
+          "type": "service",
+          "service": "pipeline",
+          "format": "url",
+          "env": "JOBRADAR_API_URL"
+        }
+      ]
+    }
+  },
+  "rewrites": [
+    { "source": "/digest/(.*)", "destination": { "service": "pipeline" } },
+    { "source": "/(.*)", "destination": { "service": "web" } }
+  ]
+}

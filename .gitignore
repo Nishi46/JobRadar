@@ -30,3 +30,7 @@ node_modules/
 evals/snapshots/
 evals/cache/
 evals/private/
+
+# Vercel: local CLI state, and the prompts copy its build makes (prompts/ is the source)
+.vercel/
+pipeline/prompts/

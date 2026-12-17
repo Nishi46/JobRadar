@@ -16,6 +16,17 @@ Every non-obvious technical choice: a library, a schema shape, a metric, a thres
 
 ---
 
+## D-062 · 2026-12-16 · Deploy web and API as one Vercel project (Services); workers stay on the laptop
+
+**Context:** I want to host the app for free. Vercel detects both `web/` and `pipeline/`. Built by Claude at my request (Delegate).
+**Options considered:** Two Vercel projects (the API gets its own public URL); one project with Services (beta: one domain, the API can be internal); Railway or Fly.io for the API and workers, as in PLAN.
+**Decision:** One project, `vercel.json`. `web` is public. `pipeline` is internal except `/digest/*`, which email links open without signing in. `web` reaches it through a binding that sets `JOBRADAR_API_URL`. `pipeline/main.py` is the entrypoint. The build copies `prompts/` into `pipeline/`, because only that folder ships. Postgres goes on Neon. Polling, extraction, matching and the digest keep running on the laptop against Neon.
+**Why:** The browser never calls the API directly (D-040), so most of it needs no public URL. Workers don't fit Vercel's free plan (each cron runs once a day, functions stop at 300 s).
+**Costs of this choice:** Services is in beta; postings go stale while the laptop is off; a new user's feed is empty until matching runs.
+**Revisit if:** the laptop's uptime hurts freshness, or Services changes or stops being free.
+
+---
+
 ## D-061 · 2026-12-15 · Free open-weight models on OpenRouter for every live LLM call
 
 **Context:** I don't want to pay for tokens. Spend to date was about $5 (Haiku extraction, GPT re-rank and learn notes, Sonnet judge).

@@ -41,8 +41,20 @@ from dataclasses import dataclass
 from pathlib import Path
 from string import Template
 
+
+def find_prompts_dir(repo: Path, bundled: Path) -> Path:
+    """The repo's prompts/ when there is one, else the copy made by the Vercel build.
+
+    Vercel ships only pipeline/, so its build copies prompts/ in (pyproject.toml,
+    [tool.vercel.scripts]) and runs the API with pipeline/ as the working directory.
+    """
+    return repo if repo.is_dir() else bundled
+
+
 # src/jobradar/prompts.py -> parents: jobradar, src, pipeline, <repo root>
-PROMPTS_DIR = Path(__file__).resolve().parents[3] / "prompts"
+PROMPTS_DIR = find_prompts_dir(
+    repo=Path(__file__).resolve().parents[3] / "prompts", bundled=Path.cwd() / "prompts"
+)
 
 _FILENAME = re.compile(r"^(?P<name>[a-z0-9_]+)\.v(?P<version>[1-9][0-9]*)\.md$")
 _REQUIRED_KEYS = frozenset({"name", "version", "provider", "model", "max_tokens", "description"})

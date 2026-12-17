@@ -6,7 +6,7 @@ from typing import get_args
 import pytest
 
 from jobradar.facts import PayType, RemotePolicy, Seniority, Track, Visa
-from jobradar.prompts import PROMPTS_DIR, load_prompt, parse_prompt
+from jobradar.prompts import PROMPTS_DIR, find_prompts_dir, load_prompt, parse_prompt
 from jobradar.render import render_taxonomy
 from jobradar.taxonomy import SKILL_CODES
 
@@ -191,6 +191,19 @@ def test_load_ignores_drafts_subfolder(tmp_path: Path) -> None:
 def test_prompts_dir_is_the_repo_prompts_folder() -> None:
     assert PROMPTS_DIR.name == "prompts"
     assert (PROMPTS_DIR.parent / "pipeline").is_dir()
+
+
+def test_prompts_dir_prefers_the_repo_folder(tmp_path: Path) -> None:
+    repo, bundled = tmp_path / "repo", tmp_path / "bundled"
+    repo.mkdir()
+    bundled.mkdir()
+    assert find_prompts_dir(repo, bundled) == repo
+
+
+def test_prompts_dir_falls_back_to_the_deployed_copy(tmp_path: Path) -> None:
+    bundled = tmp_path / "bundled"
+    bundled.mkdir()
+    assert find_prompts_dir(tmp_path / "missing", bundled) == bundled
 
 
 def test_draft_prompts_parse() -> None:

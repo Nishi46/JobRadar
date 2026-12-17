@@ -35,6 +35,10 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/jobradar"]
 
+# Vercel deploys only this folder, so bring the prompts along (jobradar/prompts.py).
+[tool.vercel.scripts]
+build = "rm -rf prompts && cp -R ../prompts prompts"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
