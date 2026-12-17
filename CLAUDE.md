@@ -74,7 +74,7 @@ If a task isn't in this table, ask me which mode to use.
 - `prompts/`: versioned prompt files (`extract_posting.v3.md`, etc.)
 - `infra/`: Docker Compose, deploy config
 - `docs/`: `PLAN.md`, `DESIGN.md`, `LEARNING.md`, `DECISIONS.md`, `runbook.md`, `postmortems/`
-- Postgres is the database and the job queue. LLM calls go through the provider SDKs directly (Anthropic, OpenAI), with no agent framework in this project.
+- Postgres is the database and the job queue. LLM calls use free open-weight models on OpenRouter through the `openai` SDK (D-061; 50 calls a day, shared by everything), with no agent framework in this project. The Anthropic and OpenAI providers stay for older prompt versions.
 - Tracing: OpenTelemetry into Langfuse. Every LLM call records model, prompt version, tokens, cost and latency in `llm_runs`.
 
 ## Commands
@@ -85,23 +85,23 @@ Fill these in as they're created in M0.
 - `make api`: run the FastAPI app locally on 127.0.0.1:8000 with the dev auth stub (D-039)
 - `make seed`: load `pipeline/seed/companies.csv` into `boards` (safe to rerun)
 - `make poll` / `make work` / `make ingest`: enqueue due boards / process due jobs / both
-- `make extract [LIMIT=N] [NEW=1]`: extract `PostingFacts` for stale postings through the queue (costs money; `LIMIT` caps it; `NEW=1` only never-extracted postings, D-051)
+- `make extract [LIMIT=N] [NEW=1]`: extract `PostingFacts` for stale postings through the queue (stops at 40 OpenRouter calls a day, so always pass `NEW=1`: only never-extracted postings, D-051, D-061)
 - `make profile ARGS="create --name N --resume PATH ..."`: profile commands (`create`, `show`, `set-filters`, `set-skills`, `forget-resume`)
 - `make match PROFILE=N`: run matching for one profile and print the feed
-- `make digest [DRY=1] [PROFILE=N] [MATCH=1] [LIMIT=N]`: email each opted-in profile its new matches (`MATCH=1` re-runs matching first and costs money; `DRY=1` sends nothing; D-058)
+- `make digest [DRY=1] [PROFILE=N] [MATCH=1] [LIMIT=N]`: email each opted-in profile its new matches (`MATCH=1` re-runs matching first, 1 model call per profile; `DRY=1` sends nothing; D-058)
 - `make cost`: LLM spend for the last 7 days from `llm_runs`
 - `make test`: run unit tests (against the separate `jobradar_test` database)
 - `make golden-sample`: draw the golden set once (manifest, snapshots, ATS auto labels); refuses to overwrite without `ARGS="--force"`
 - `make golden-snapshot`: rebuild the gitignored posting snapshots from the committed manifest (new machine)
 - `make prelabel [RUN=1] [LIMIT=N]`: draft dev-posting labels with `prompts/prelabel.vN.md` (Opus) for `make label` to offer after 20 blind labels; without `RUN=1` it only prints a cost estimate
 - `make label`: blind labeling tool (Streamlit): posting labels, relevance grades, judge labels
-- `make eval`: run the eval suite against the dev split (costs money on a cache miss; cached reruns are free)
+- `make eval`: run the eval suite against the dev split (about 170 calls uncached, so about 4 days at 50 a day; it stops at the limit and a rerun resumes from the cache)
 - `make eval-holdout`: run against the holdout (only before a release, and only when I ask)
 - `make eval-gate`: the CI gate: committed reports vs prompts, labels and thresholds (no API calls)
 - `make anchoring`: v1 metrics on the blind vs prefilled dev labels, prefilled − blind with a 95% CI (D-042; no API calls)
 - `make error-analysis`: group the latest dev run's failures into `evals/private/`
 - `make eval-match PROFILE=N`: NDCG@10 and precision@5 from relevance labels
-- `make judge`: LLM judge on "why it matches" notes (costs money)
+- `make judge`: LLM judge on "why it matches" notes (1 call per note, from the same 50 a day)
 - `make judge-calibrate`: Cohen's kappa between the judge and my hand labels
 - `make plant ARGS="--run-id N --per-run K"`: plant one unfaithful claim in K why-notes per run, for judge calibration (costs money; D-052)
 - `make lint`: lint and type-check both `pipeline/` and `web/`

@@ -128,7 +128,7 @@ prelabel:
 label:
 	cd pipeline && uv run --group evals streamlit run src/jobradar/evals/label_app.py
 
-# Extraction eval on the dev split (costs money on a cache miss; reruns are cached).
+# Extraction eval on the dev split (a cache miss uses one of the 50 free calls a day, D-061; rerun to resume).
 eval:
 	cd pipeline && uv run python -m jobradar.evals.runner --split dev $(ARGS)
 
@@ -164,7 +164,7 @@ plant:
 	cd pipeline && uv run python -m jobradar.evals.plant $(ARGS)
 
 # Weekly digest of new matches. DRY=1 renders and counts only; MATCH=1 re-runs matching
-# first (costs money: the re-ranker is a paid LLM call). Needs JOBRADAR_DIGEST_SECRET (D-058).
+# first (1 model call per profile, from the 50 free calls a day). Needs JOBRADAR_DIGEST_SECRET (D-058).
 #   make digest DRY=1    make digest PROFILE=me LIMIT=5
 digest:
 	cd pipeline && uv run python -m jobradar.digest $(if $(DRY),--dry-run) $(if $(PROFILE),--profile "$(PROFILE)") $(if $(MATCH),--match) $(if $(LIMIT),--limit $(LIMIT))

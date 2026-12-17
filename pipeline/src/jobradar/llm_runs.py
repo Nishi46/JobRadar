@@ -149,6 +149,19 @@ def record_run(
         return run_id
 
 
+def runs_today(conn: psycopg.Connection[Any], provider: str) -> int:
+    """Answered calls for `provider` since 00:00 UTC, the way OpenRouter's daily limit
+    counts. Rejected calls (429) don't use the quota, so API errors are left out."""
+    row = conn.execute(
+        "SELECT count(*) FROM llm_runs WHERE provider = %s "
+        "AND outcome <> 'api_error' AND created_at >= date_trunc('day', now(), 'UTC')",
+        (provider,),
+    ).fetchone()
+    assert row is not None
+    count: int = row[0]
+    return count
+
+
 def annotate_run(conn: psycopg.Connection[Any], run_id: int, *, outcome: str, error: str) -> None:
     """Record our own verdict on a logged run, in its own committed transaction.
 

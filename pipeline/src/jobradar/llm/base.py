@@ -36,7 +36,7 @@ class LLMCall:
     ]
     prompt_name: str
     prompt_version: int
-    provider: Literal["anthropic", "openai"]
+    provider: Literal["anthropic", "openai", "openrouter", "google"]
     model: str
     system: str
     user: str

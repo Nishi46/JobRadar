@@ -51,6 +51,17 @@ PRICES: dict[str, ModelPrice] = {
     "gpt-6.2-sol": ModelPrice(
         input=2.00, output=10.00, cache_read=0.10, cache_write=None, cache_in_input=True
     ),
+    # Free on OpenRouter (checked 2026-12-15, D-061): a real $0, not an unknown price.
+    "z-ai/glm-5.3:free": ModelPrice(
+        input=0.0, output=0.0, cache_read=0.0, cache_write=None, cache_in_input=True
+    ),
+    # Free on the Gemini API with a key whose project has no billing.
+    "gemma-4-31b-it": ModelPrice(
+        input=0.0, output=0.0, cache_read=0.0, cache_write=None, cache_in_input=True
+    ),
+    "nvidia/nemotron-3.5-super-vl:free": ModelPrice(
+        input=0.0, output=0.0, cache_read=0.0, cache_write=None, cache_in_input=True
+    ),
 }
 
 

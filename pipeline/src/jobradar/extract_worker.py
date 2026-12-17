@@ -46,12 +46,18 @@ from jobradar.extract import (
 )
 from jobradar.llm.base import Provider
 from jobradar.llm.registry import get_provider
+from jobradar.llm_runs import runs_today
 from jobradar.prompts import Prompt, load_prompt
 from jobradar.tracing import init_tracing
 
 log = logging.getLogger(__name__)
 
 KIND = "extract_posting"
+
+
+# OpenRouter allows 50 free calls a day across everything; extraction leaves 10 for
+# matching and learn notes (D-061). Providers not listed have no cap.
+DAILY_CALLS = {"openrouter": 40}
 
 
 @dataclass(frozen=True)
@@ -61,6 +67,7 @@ class JobResult:
     status: str  # the job's new status: done, retrying, dead, or lease_lost
     outcome: ExtractionOutcome | None  # set when the extraction finished (ok or failed)
     cost_usd: float  # what this job spent, including calls before an API error
+    api_error: bool = False  # the provider was unavailable, not the posting at fault
 
 
 def enqueue_stale(
@@ -87,7 +94,7 @@ def process_job(
         outcome = extract_posting(conn, provider, job.posting_id, job, prompt=prompt)
     except ExtractionUnavailable as e:
         status = _fail(conn, job, str(e), retryable=e.retryable)
-        return JobResult(job.id, job.posting_id, status, None, e.cost_usd)
+        return JobResult(job.id, job.posting_id, status, None, e.cost_usd, api_error=True)
     except queue.LeaseLost:
         log.warning("job %s: lease lost, results discarded", job.id)
         return JobResult(job.id, job.posting_id, "lease_lost", None, 0.0)
@@ -126,14 +133,30 @@ def drain(
     *,
     prompt: Prompt,
     max_jobs: int | None = None,
+    daily_calls: int | None = None,
 ) -> list[JobResult]:
-    """Process due extract jobs until none are left (or `max_jobs`)."""
+    """Process due extract jobs until none are left, or `max_jobs`, or the provider has
+    had `daily_calls` calls today, or a call fails with an API error.
+
+    The quota is checked before claiming, and an API error ends the run, for the same
+    reason: working on would fail job after job, and a job that fails too often is dead.
+    """
     results: list[JobResult] = []
     while max_jobs is None or len(results) < max_jobs:
+        if daily_calls is not None:
+            used = runs_today(conn, prompt.provider)
+            if used >= daily_calls:
+                log.info(
+                    "stopping: %d of %d daily calls used (resets 00:00 UTC)", used, daily_calls
+                )
+                break
         job = queue.claim(conn, worker, kind=KIND)
         if job is None:
             break
         results.append(process_job(conn, provider, job, prompt=prompt))
+        if results[-1].api_error:
+            log.warning("stopping: the model API is unavailable; rerun later to continue")
+            break
     return results
 
 
@@ -210,7 +233,14 @@ def main() -> None:
         started = time.monotonic()
         # --limit also caps processing, so leftover jobs from an earlier run can't turn
         # a 25-posting sample into an unbounded (and unbudgeted) full run.
-        results = drain(conn, provider, worker, prompt=prompt, max_jobs=args.limit)
+        results = drain(
+            conn,
+            provider,
+            worker,
+            prompt=prompt,
+            max_jobs=args.limit,
+            daily_calls=DAILY_CALLS.get(prompt.provider),
+        )
     log.info("%s; wall time %.1f s", summarize(results), time.monotonic() - started)
 
 

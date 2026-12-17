@@ -33,12 +33,12 @@ M3 evals (see the runbook's "M3 evals" section and [`docs/LABELING.md`](docs/LAB
 make golden-sample      # once: draw the 200-posting golden set (manifest, snapshots, ATS auto labels)
 make golden-snapshot    # new machine: rebuild the gitignored snapshots from the committed manifest
 make label              # blind labeling tool (Streamlit, http://localhost:8501)
-make eval               # extraction eval on the dev split: report with 95% CIs (costs money on a cache miss)
+make eval               # extraction eval on the dev split: report with 95% CIs (about 4 days uncached on the free tier; reruns resume)
 make eval-holdout       # same on the holdout: only before a release
 make eval-gate          # the CI gate: committed reports vs prompts, labels, thresholds (no API calls)
 make error-analysis     # group the latest dev run's failures (writes to gitignored evals/private/)
 make eval-match PROFILE=me   # NDCG@10 and precision@5 from your relevance labels
-make judge              # LLM judge on "why it matches" notes (costs money)
+make judge              # LLM judge on "why it matches" notes
 make judge-calibrate    # Cohen's kappa between the judge and your hand labels
 ```
 
@@ -66,7 +66,7 @@ companies.csv ─▶ boards ─▶ poller ─▶ jobs (Postgres queue, SKIP LOCK
 stale postings ─▶ jobs (kind extract_posting, same queue) ─▶ render prompt ([0] header + [1..n] paragraphs)
                                         │
                                         ▼
-       Haiku call ─▶ llm_runs (always, own txn) + trace ─▶ validate in code
+       LLM call  ─▶ llm_runs (always, own txn) + trace ─▶ validate in code
                                         │   invalid or pay disagrees with ATS: ONE retry
                                         ▼
        one fenced transaction: upsert posting_facts (ok / failed + issues), mark job done

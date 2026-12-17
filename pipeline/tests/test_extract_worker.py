@@ -193,6 +193,52 @@ def test_drain_processes_every_job_and_respects_max_jobs(db: Conn, prompt: Promp
     assert scalar(db, "SELECT count(*) FROM posting_facts WHERE status = 'ok'") == 3
 
 
+@db_test
+def test_drain_stops_before_claiming_once_the_daily_quota_is_used(db: Conn, prompt: Prompt) -> None:
+    board = make_board(db)
+    for i in range(3):
+        make_posting(db, board, external_id=str(i))
+    enqueue_stale(db, prompt_version=prompt.version)
+    log_runs(db, prompt.provider, "now()", 1)
+    # Neither yesterday's calls nor another provider's count.
+    log_runs(db, prompt.provider, "date_trunc('day', now(), 'UTC') - interval '1 second'", 5)
+    log_runs(db, "anthropic", "now()", 5)
+    log_runs(db, prompt.provider, "now()", 5, outcome="api_error")  # rejected: not counted
+
+    results = drain(
+        db, FakeProvider([llm_result("ok", good_facts())]), "w", prompt=prompt, daily_calls=2
+    )
+
+    assert len(results) == 1
+    # Untouched, not failed: the rest run tomorrow with all their attempts left.
+    left = db.execute("SELECT status, attempts FROM jobs WHERE status <> 'done'").fetchall()
+    assert left == [("queued", 0), ("queued", 0)]
+
+
+@db_test
+def test_drain_stops_at_the_first_api_error(db: Conn, prompt: Prompt) -> None:
+    board = make_board(db)
+    for i in range(3):
+        make_posting(db, board, external_id=str(i))
+    enqueue_stale(db, prompt_version=prompt.version)
+    provider = FakeProvider([llm_result("api_error", error="HTTP 503", retryable=True)])
+
+    results = drain(db, provider, "w", prompt=prompt)
+
+    assert [r.status for r in results] == ["retrying"]
+    assert scalar(db, "SELECT count(*) FROM jobs WHERE status = 'queued' AND attempts = 0") == 2
+
+
+def log_runs(db: Conn, provider: str, created_at: str, n: int, outcome: str = "ok") -> None:
+    for _ in range(n):
+        db.execute(
+            "INSERT INTO llm_runs (created_at, purpose, provider, model, prompt_name, "
+            "prompt_version, input_tokens, output_tokens, latency_ms, outcome) "
+            f"VALUES ({created_at}, 'extract_posting', %s, 'm', 'p', 1, 0, 0, 0, %s)",
+            (provider, outcome),
+        )
+
+
 # --- the run summary ----------------------------------------------------------------
 
 

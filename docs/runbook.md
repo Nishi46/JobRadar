@@ -150,13 +150,16 @@ Run `make dev` once after pulling M3, so migration 0004 (the `eval_extract` and 
 
 **Matching workflow.** `make match PROFILE=me`, then grade the run in `make label` → Relevance (0–3), then `make eval-match PROFILE=me` (NDCG@10, precision@5, coverage, stage-1 vs final). For the judge: label about 50 notes in `make label` → Judge labels, `make judge ARGS="--labeled"` to judge exactly those notes, then `make judge-calibrate`. The judge gates nothing until kappa ≥ 0.6 (DESIGN §6).
 
-**What costs money.**
+**What uses the free quota.** All prompts now name a free OpenRouter model, capped at 50 calls per UTC day across every command (D-061). `make cost` should show $0; anything else is a bug.
 
-| Command | Cost |
+| Command | Calls |
 |---|---|
-| `make eval`, `make eval-holdout` | One extraction call per labeled posting (plus a repair retry where needed) on a cache miss: about $0.10 for 160 postings at M2's measured $0.00061 per posting. Reruns are free: outcomes are cached by (prompt sha256, model, posting key, content hash). Relabeling never re-calls the model. `ARGS="--no-cache"` pays again |
-| `make judge` | One Sonnet call per note ($2 / $10 per MTok); notes that already have a verdict are skipped unless `--force`. `--limit N` caps it |
-| Everything else | Free: no API calls |
+| `make eval`, `make eval-holdout` | One extraction call per labeled posting (plus a repair retry where needed) on a cache miss: about 170 for the dev split, so about 4 days. It stops at the limit; run it again after 00:00 UTC to resume. Don't run `make extract` meanwhile. Cached reruns use none: outcomes are cached by (prompt sha256, model, posting key, content hash). Relabeling never re-calls the model. `ARGS="--no-cache"` starts over |
+| `make judge` | One per note; notes that already have a verdict are skipped unless `--force`. `--limit N` caps it |
+| `make extract NEW=1` | One per new posting; stops at 40 a day to leave 10 for matching and learn notes. Never leave out `NEW=1`: re-extracting everything would take months |
+| `make match`, a learn note, a profile from a resume | One each |
+| `make plant`, `make prelabel` | Still on paid models; they refuse to run without those keys |
+| Everything else | None |
 
 Eval spend shows in `make cost` under `eval_extract` and `judge`, apart from production.
 
@@ -196,22 +199,22 @@ Before committing, check `git status` shows nothing under the gitignored folders
 ## Weekly digest (M4, scheduled locally, not installed)
 
 `infra/launchd/com.jobradar.digest.plist` runs every Monday at 09:00 local time:
-1. `make extract NEW=1 LIMIT=3000`: facts for postings never extracted. Haiku costs about $0.0006 a posting, so roughly $1–1.5 a week, $1.9 at most.
-2. `make digest MATCH=1`: re-matches every opted-in profile (about $0.04 each) and emails each one its new matches.
+1. `make extract NEW=1 LIMIT=3000`: facts for postings never extracted. The free tier stops it at 40 calls a day (D-061), and a week brings about 200 new postings, so also run `make extract NEW=1` on the other days.
+2. `make digest MATCH=1`: re-matches every opted-in profile (1 model call each) and emails each one its new matches.
 
-It is **not installed**. Installing it sends real email and spends money every week. As of 2026-12-14 it would send nothing, for these reasons:
+It is **not installed**. Installing it sends real email every week. As of 2026-12-14 it would send nothing, for these reasons:
 
 **Prerequisites, all needed before installing:**
-- **Anthropic credits.** Extraction is Haiku. Without credits each posting fails as `api_error` at $0 and the job still exits cleanly, so the digest goes out with only the postings extracted earlier. Check: `make cost`, or the latest `extract_posting` rows in `llm_runs`.
+- **OpenRouter key and quota.** If the free model is down or the quota is spent, extraction stops early and the job still exits cleanly, so the digest goes out with only the postings extracted earlier. Check: `make cost`, or the latest `extract_posting` rows in `llm_runs`.
 - **Your profile has a real email address.** `me` and `synth-ml` have none, and the digest skips profiles without one. Sign in through the web app with your address; that creates a new profile, so copy your facts and filters over. Never leave the digest on for a synthetic address: `@example.com` doesn't accept mail, and bounces hurt the sender's reputation. Turn those profiles off on `/profile` or with `PATCH /me/profile {"digest_enabled": false}`.
 - **Resend.** Create an API key and verify a sender domain. `.env` already has the M4 block (added 2026-12-14, with a generated `JOBRADAR_DIGEST_SECRET` and `JOBRADAR_ENV=dev`). Fill in `RESEND_API_KEY` and `JOBRADAR_EMAIL_FROM` (e.g. `JobRadar <digest@your-verified-domain>`), then change `JOBRADAR_EMAIL_BACKEND=console` to `resend`. The Makefile loads `.env`, so launchd needs nothing else. Keep the secret stable: changing it breaks the unsubscribe and feedback links in every email already sent.
 - **Links.** Outside dev mode the digest refuses non-https links, because each email carries signed unsubscribe and feedback links. `.env` sets `JOBRADAR_ENV=dev` until M5 deploys the app, so the emails link to `localhost`: the links (unsubscribe and the "Good match" / "Not relevant" votes included) only work on this laptop while `make api` and the web app are running. Fine for emailing yourself; not for anyone else.
 - **Ingestion running** (`com.jobradar.ingest`), or there are no new postings to match.
 
-**Try it before installing.** These run the same steps by hand; the first two cost money:
+**Try it before installing.** These run the same steps by hand; the first two use the free quota:
 ```
-make extract NEW=1 LIMIT=25          # small paid sample; check it says ok, not api_error
-make digest DRY=1 MATCH=1            # pays for matching, sends nothing; prints who would get mail
+make extract NEW=1 LIMIT=25          # small sample; check it says ok, not api_error
+make digest DRY=1 MATCH=1            # runs matching, sends nothing; prints who would get mail
 make digest PROFILE=<you>            # one real email to yourself
 ```
 

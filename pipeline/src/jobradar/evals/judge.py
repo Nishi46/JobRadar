@@ -13,7 +13,9 @@ Design choices:
 - **Different model family, stronger than the extractor.** The re-ranker is an OpenAI
   model, so a Claude judge doesn't share its blind spots (a model tends to approve its
   own phrasing), and Sonnet is stronger than the Haiku extractor whose facts feed the
-  notes. The model lives in prompts/judge_why.v1.md, so changing it bumps the version.
+  notes. The model lives in prompts/judge_why.vN.md, so changing it bumps the version.
+  **Not true since v3 (D-061):** on a $0 budget the same model writes and judges notes,
+  so expect scores to run high. v3 must be calibrated again before it is trusted.
 - **Judged against the cited paragraphs only**, plus the header (company, title,
   locations, departments, ATS fields, the pay the card shows: everything the re-ranker
   was given as a fact rather than as a paragraph). A claim that is true somewhere else in

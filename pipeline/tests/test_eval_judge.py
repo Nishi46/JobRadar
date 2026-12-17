@@ -106,8 +106,8 @@ def test_verdict_key_includes_the_judge_prompt_version() -> None:
 
 def test_prompt_loads_and_its_model_is_priced() -> None:
     prompt = load_prompt(PROMPT_NAME)
-    assert prompt.provider == "anthropic"
-    assert prompt.model == "claude-sonnet-5-5"
+    assert prompt.provider == "openrouter"
+    assert prompt.model == "z-ai/glm-5.3:free"
     # An unpriced judge would record cost NULL; we verified the price, so it must exist.
     assert prompt.model in PRICES
 
@@ -136,7 +136,7 @@ def test_call_is_a_sensitive_judge_call_with_the_note() -> None:
     call = build_call(load_prompt(PROMPT_NAME), note())
     assert call.purpose == "judge"
     assert call.sensitive is True
-    assert call.model == "claude-sonnet-5-5"
+    assert call.model == "z-ai/glm-5.3:free"
     assert (
         "<note>\nBuilds retrieval pipelines in Python, which you know well.\n</note>" in call.user
     )

@@ -15,7 +15,7 @@ File format:
     ---
     name: extract_posting          # must equal the filename stem before ".vN"
     version: 1                     # must equal N in the filename
-    provider: anthropic            # anthropic | openai
+    provider: anthropic            # anthropic | openai | openrouter | google
     model: claude-haiku-5-5
     max_tokens: 8000
     effort: low                    # optional
@@ -47,7 +47,7 @@ PROMPTS_DIR = Path(__file__).resolve().parents[3] / "prompts"
 _FILENAME = re.compile(r"^(?P<name>[a-z0-9_]+)\.v(?P<version>[1-9][0-9]*)\.md$")
 _REQUIRED_KEYS = frozenset({"name", "version", "provider", "model", "max_tokens", "description"})
 _OPTIONAL_KEYS = frozenset({"effort"})
-_PROVIDERS = frozenset({"anthropic", "openai"})
+_PROVIDERS = frozenset({"anthropic", "openai", "openrouter", "google"})
 _SYSTEM_MARKER = "## system"
 _USER_MARKER = "## user"
 

@@ -16,11 +16,16 @@ import openai
 
 from jobradar.llm.anthropic_provider import AnthropicProvider
 from jobradar.llm.base import Provider
+from jobradar.llm.google_provider import GOOGLE_BASE_URL, GoogleProvider
 from jobradar.llm.openai_provider import OpenAIProvider
+from jobradar.llm.openrouter_provider import BASE_URL, OpenRouterProvider
 
 # Transient errors get this many SDK retries (exponential backoff, Retry-After honored)
 # before the call comes back as a retryable api_error for the job queue.
 SDK_MAX_RETRIES = 2
+# Free hosts can stall. A posting is at most 2 calls of 3 tries each, which at 90 s still
+# fits in a job's 10-minute lease.
+FREE_HOST_TIMEOUT_S = 90.0
 
 
 class MissingAPIKeyError(RuntimeError):
@@ -52,4 +57,26 @@ def get_provider(name: str) -> Provider:
         return OpenAIProvider(
             client=openai.OpenAI(api_key=_key("OPENAI_API_KEY"), max_retries=SDK_MAX_RETRIES)
         )
-    raise ValueError(f"unknown provider {name!r}; expected 'anthropic' or 'openai'")
+    if name == "openrouter":
+        return OpenRouterProvider(
+            client=openai.OpenAI(
+                api_key=_key("OPENROUTER_API_KEY"),
+                base_url=BASE_URL,
+                timeout=FREE_HOST_TIMEOUT_S,
+                # Overloaded free hosts answer 429 often; those don't use up the daily
+                # quota (checked 2026-12-15).
+                max_retries=SDK_MAX_RETRIES,
+            )
+        )
+    if name == "google":
+        return GoogleProvider(
+            client=openai.OpenAI(
+                api_key=_key("GEMINI_API_KEY"),
+                base_url=GOOGLE_BASE_URL,
+                timeout=FREE_HOST_TIMEOUT_S,
+                max_retries=SDK_MAX_RETRIES,
+            )
+        )
+    raise ValueError(
+        f"unknown provider {name!r}; expected 'anthropic', 'openai', 'openrouter' or 'google'"
+    )

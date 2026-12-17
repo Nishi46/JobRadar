@@ -5,7 +5,7 @@
   installing it sends real email and spends money every week. Read the runbook's
   prerequisites first.
   Each Monday at 09:00 local time, it:
-    1. extracts facts for postings never extracted before (Haiku, capped at 3000 postings,
+    1. extracts facts for postings never extracted before (free model, at most 40 calls a day, D-061; LIMIT 3000,
        about $1.9 at most), so this week's new postings can match;
     2. re-runs matching for every opted-in profile (about $0.04 each) and emails each one
        its new matches (make digest MATCH=1).

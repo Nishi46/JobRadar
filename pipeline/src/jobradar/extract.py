@@ -607,10 +607,14 @@ def _store(
             queue.complete(conn, job)
 
 
-def _provider_literal(name: str) -> Literal["anthropic", "openai"]:
+def _provider_literal(name: str) -> Literal["anthropic", "openai", "openrouter", "google"]:
     # Prompt frontmatter is plain text; LLMCall wants the closed set.
     if name == "anthropic":
         return "anthropic"
     if name == "openai":
         return "openai"
+    if name == "openrouter":
+        return "openrouter"
+    if name == "google":
+        return "google"
     raise ValueError(f"prompt names unknown provider {name!r}")

@@ -16,6 +16,22 @@ Every non-obvious technical choice: a library, a schema shape, a metric, a thres
 
 ---
 
+## D-061 · 2026-12-15 · Free open-weight models on OpenRouter for every live LLM call
+
+**Context:** I don't want to pay for tokens. Spend to date was about $5 (Haiku extraction, GPT re-rank and learn notes, Sonnet judge).
+**Options considered:**
+- Local models with Ollama: free and private, but I want a hosted API.
+- Groq free tier: its 8K tokens a minute is less than one extraction call (about 9.5K).
+- Cerebras: a $5 trial that expires after 30 days.
+- LiteLLM: a connector, not a host, and its fallback and budgets are what I plan to build in M5.
+- OpenRouter with $10 of credit: 1,000 free calls a day instead of 50.
+**Decision:** OpenRouter with no credit. `nvidia/nemotron-3.5-super-vl:free` for `extract_posting` v6 (public postings only: NVIDIA is not a zero-retention host). `z-ai/glm-5.3:free` for the calls that carry profile data: `extract_profile` v2, `rerank` v2, `learn_gaps` v4 and `judge_why` v3. Prompt text is unchanged. Code refuses any model id without `:free`, and every call marked `sensitive` requires zero retention and no training. Extraction stops at 40 calls a day and at the first API error. `extract_posting` v6 goes live only if it passes the gate against v4.
+**Why:** _to be written by me._
+**Costs of this choice:** an eval takes about 4 days, GLM's only free host has been unreliable (about 42% uptime, and every call rejected as overloaded, on the day of the decision), NVIDIA's free endpoints are for development and testing only, free models can be withdrawn, and the judge is now the same model that writes the notes. `plant_unfaithful` stays on GPT because planted notes must come from a different family than the judge.
+**Revisit if:** v6 fails the gate, the free model disappears, or the daily limit blocks real use.
+
+---
+
 ## D-060 · 2026-12-14 · "What would I need to learn": a plain-text stream, cached per profile and posting, validated before it's cached; AI SDK on the web
 
 **Context:** PLAN M4 asks for a streamed answer, cached after the first generation. CLAUDE.md says every LLM output is validated before it is stored or shown, but streaming shows text as it arrives. Built by a Claude agent at my request (Delegate). Code: `learn.py`, `api/learn_routes.py`, `prompts/learn_gaps.v1.md`, `stream_text` on both providers, migration 0009, `web/src/app/api/learn/`, `components/learn-panel.tsx`.

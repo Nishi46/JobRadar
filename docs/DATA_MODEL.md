@@ -152,7 +152,7 @@ One row per provider call, whatever the outcome. Evidence, not state: each row i
 | `id` | bigint PK | |
 | `created_at` | timestamptz | |
 | `purpose` | text, check in (`extract_posting`, `extract_profile`, `rerank`) | |
-| `provider` | text, check in (`anthropic`, `openai`) | |
+| `provider` | text, check in (`anthropic`, `openai`, `openrouter`) | |
 | `model`, `prompt_name`, `prompt_version` | text, text, int | Read from the prompt file's frontmatter (D-014) |
 | `posting_id` / `profile_id` / `match_run_id` | bigint null, on delete set null | Whichever the call was about |
 | `attempt` | int, default 1 | 2 = the repair retry (D-017) |

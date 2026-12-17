@@ -4,6 +4,7 @@ import pytest
 
 from jobradar.llm.anthropic_provider import AnthropicProvider
 from jobradar.llm.openai_provider import OpenAIProvider
+from jobradar.llm.openrouter_provider import OpenRouterProvider
 from jobradar.llm.registry import MissingAPIKeyError, get_provider
 
 
@@ -15,7 +16,13 @@ def _fresh_cache() -> Iterator[None]:
 
 
 @pytest.mark.parametrize(
-    ("name", "env_var"), [("anthropic", "ANTHROPIC_API_KEY"), ("openai", "OPENAI_API_KEY")]
+    ("name", "env_var"),
+    [
+        ("anthropic", "ANTHROPIC_API_KEY"),
+        ("openai", "OPENAI_API_KEY"),
+        ("openrouter", "OPENROUTER_API_KEY"),
+        ("google", "GEMINI_API_KEY"),
+    ],
 )
 def test_missing_key_names_the_env_var(
     monkeypatch: pytest.MonkeyPatch, name: str, env_var: str
@@ -38,6 +45,13 @@ def test_builds_each_provider(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     assert isinstance(get_provider("anthropic"), AnthropicProvider)
     assert isinstance(get_provider("openai"), OpenAIProvider)
+
+
+def test_openrouter_client_points_at_openrouter(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    provider = get_provider("openrouter")
+    assert isinstance(provider, OpenRouterProvider)
+    assert str(provider._client.base_url).startswith("https://openrouter.ai/")
 
 
 def test_provider_is_reused(monkeypatch: pytest.MonkeyPatch) -> None:
