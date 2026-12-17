@@ -23,5 +23,8 @@ def connect(*, autocommit: bool = False) -> psycopg.Connection[Any]:
     `conn.transaction()` block is its own committed transaction and nothing stays
     open between steps. Tests keep the default, so one outer transaction can be
     rolled back at the end and every inner block becomes a savepoint.
+
+    Prepared statements are off: Supabase's transaction pooler doesn't support them, and
+    psycopg would otherwise start using them after a query has run 5 times.
     """
-    return psycopg.connect(database_url(), autocommit=autocommit)
+    return psycopg.connect(database_url(), autocommit=autocommit, prepare_threshold=None)
